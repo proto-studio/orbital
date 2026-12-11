@@ -39,8 +39,13 @@ ALIASES = {
 
 # Inputs that don't end up in the libraries. llvm-build is the compiler: its
 # compiler-rt runtime is Apache-2.0 WITH LLVM-exception, which waives the notice
-# requirement for binaries.
-EXCLUDED = {"third_party/llvm-build"}
+# requirement for binaries. llvm-libclang is metagen's host libclang: the
+# shared library is an input of the run_metagen action, so ninja lists it, but
+# it only parses headers and is not linked into the shipped libraries.
+EXCLUDED = {
+    "third_party/llvm-build",
+    "third_party/llvm-libclang",
+}
 
 # Build scripts that ninja lists as inputs of generated sources.
 TOOL_SUFFIXES = (".py", ".gn", ".gni")
