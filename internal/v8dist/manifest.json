@@ -1,6 +1,6 @@
 {
   "v8_version": "15.9.128.52",
-  "module_version": "v0.5.0",
+  "module_version": "v0.5.1",
   "source_commit": "aa50ac0055e90f378b2b2363a5870d1753920344",
   "source_run_id": "50100894127",
   "glue_inputs": "e0ce867f8a8bb8fb0cceb0057b46a16bf65d9bff53c63cc4b8c2621457ccce00",
