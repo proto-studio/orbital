@@ -1,15 +1,15 @@
 {
-  "v8_version": "15.8.62.84",
+  "v8_version": "15.9.128.52",
   "module_version": "v0.5.0",
-  "source_commit": "af9f5336bd91afad882998cc89ab633420a2828d",
-  "source_run_id": "48874927681",
-  "glue_inputs": "8911d16461f72c9829bded619d98d263201d8c3afba0ff68d28c34282a293413",
+  "source_commit": "aa50ac0055e90f378b2b2363a5870d1753920344",
+  "source_run_id": "50100894127",
+  "glue_inputs": "e0ce867f8a8bb8fb0cceb0057b46a16bf65d9bff53c63cc4b8c2621457ccce00",
   "v8_build_config": "d91a8f8af02867726ee457a2f9f1fd80c75a0afba78d6f7b693be8c0f50dce99",
   "glue_build_files": {
-    "v8-glue-sdk-darwin-arm64.tar.gz": "5a240ab8735a6cc4c25279fb6c167491209ab586ff00aee93b4ddbefd5aeb1e5",
-    "v8-glue-sdk-linux-amd64.tar.gz": "81443485dcb4ff53a9723626e7ea72c66fd33d9786e53d45a41d270ede75a3b9",
-    "v8-glue-sdk-linux-arm64.tar.gz": "e4c58b0df0e10e750c68eba24c188a093af3737dbe1635b85f529fe8fdf3daf9",
-    "v8-headers.tar.gz": "e9d9a14bcc3bd79128c1ab11a138f7e440bf3215520b3b41bb95d8af93b0d851"
+    "v8-glue-sdk-darwin-arm64.tar.gz": "66e4031ba963bf2300cb1da33312cdfb5ab74f9eaf252dd8295911f418bf3563",
+    "v8-glue-sdk-linux-amd64.tar.gz": "59f0d49267a75835b8a942796236729615ee36e5edbd5ca7cb6af8dbec5926f9",
+    "v8-glue-sdk-linux-arm64.tar.gz": "7b2ad46c59c5241bdeea91a664fbbf0912b87426a6000330f4fc756f275eaa5b",
+    "v8-headers.tar.gz": "71908f06425529f61e0495075fad3f5b5ab9998feae20c728961077b73d14ce0"
   },
   "owner": "proto-studio",
   "repo": "orbital",
@@ -18,19 +18,19 @@
       "goos": "linux",
       "goarch": "amd64",
       "filename": "v8-linux-amd64.tar.gz",
-      "sha256": "55aed5a48f6accae09d0d2f4bde59987e587a625ab5b8de99a4d89358a757fac"
+      "sha256": "723fb2ddfc6d15acae9e47d4db4df695a59c1e2e482bb4f3bd187f3b11e0d5ee"
     },
     {
       "goos": "linux",
       "goarch": "arm64",
       "filename": "v8-linux-arm64.tar.gz",
-      "sha256": "f073dd15c6d2753c2a254a49823799bad22f9d81ffcb4adac7c9d582667a8adc"
+      "sha256": "3a55e4b31198fe719995855cfeea4fac7384152d80a0dde3b3f91004122bbc8b"
     },
     {
       "goos": "darwin",
       "goarch": "arm64",
       "filename": "v8-darwin-arm64.tar.gz",
-      "sha256": "f80d234dd80439b611e9d80dfe038996440f2e2136a1e302541eaaffdc232236"
+      "sha256": "e232bab2f438a51caafff89484b33dc1a0ecd287e545a753a131be3fec8c334d"
     }
   ]
 }
