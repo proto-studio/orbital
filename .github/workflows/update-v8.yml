@@ -17,6 +17,10 @@ name: Update V8
 #     and opens a DRAFT PR up front — so a PR always exists even if the
 #     build or tests then fail. The initial build runs in this same run (a branch
 #     push made with GITHUB_TOKEN does not itself trigger the push event below).
+#     GitHub files that run against main, so the jobs below are not checks on
+#     the update commit. CI skips these branches too. The run therefore writes
+#     an "Update V8" status on the commit it built, including when the build
+#     or the glue fails.
 #
 #   * push to automated/update-v8-**: when a developer clones the PR branch, fixes
 #     whatever broke the build/tests, and pushes, this reruns build + test and
@@ -473,9 +477,81 @@ jobs:
       run_id: ${{ needs.setup.outputs.reuse != 'true' && github.run_id || '' }}
 
   # ---------------------------------------------------------------------------
-  # Mark the PR ready once every target passed. If any build/test job
-  # failed the PR simply stays a draft (it was already created up front). On a
-  # developer push that re-greens the PR, this re-marks it ready (idempotent).
+  # A schedule or dispatch run is attached to main, so the build and glue jobs
+  # never appear on the pull request. CI skips automated/update-v8-* branches.
+  # Write one status on the commit this run built. A push already has its own
+  # jobs on that commit, so it does not need this.
+  # ---------------------------------------------------------------------------
+  note-pr:
+    name: Note the update on the pull request
+    needs: [setup]
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.setup.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Mark the update in progress
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.setup.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GH_REPO/statuses/$SHA" \
+            -f state=pending \
+            -f context="Update V8" \
+            -f target_url="$RUN_URL" \
+            -f description="Building the V8 libraries and the glue."
+
+  record-pr:
+    name: Record the update result on the pull request
+    needs: [setup, fetch-v8, build, glue, test]
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.setup.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Record success or failure
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.setup.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FETCH: ${{ needs.fetch-v8.result }}
+          BUILD: ${{ needs.build.result }}
+          GLUE: ${{ needs.glue.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          state=success
+          desc="The V8 update passed."
+          if [ "$FETCH" = failure ]; then
+            state=failure
+            desc="Fetching the V8 source failed."
+          elif [ "$BUILD" = failure ]; then
+            state=failure
+            desc="The V8 library build failed."
+          elif [ "$GLUE" = failure ]; then
+            state=failure
+            desc="The glue build failed."
+          elif [ "$TEST" = failure ]; then
+            state=failure
+            desc="Tests failed."
+          elif [ "$TEST" != success ]; then
+            state=failure
+            desc="The V8 update did not finish."
+          fi
+          echo "Update V8 status on $SHA: $state ($desc)"
+          gh api "repos/$GH_REPO/statuses/$SHA" \
+            -f state="$state" \
+            -f context="Update V8" \
+            -f target_url="$RUN_URL" \
+            -f description="$desc"
+
+  # ---------------------------------------------------------------------------
+  # Mark the PR ready once every target passed. If any build or test job
+  # failed the PR stays a draft (it was already created up front); record-pr
+  # reports that failure on the update commit. On a developer push that
+  # re-greens the PR, this re-marks it ready (idempotent).
   # ---------------------------------------------------------------------------
   ready:
     name: Mark PR ready
