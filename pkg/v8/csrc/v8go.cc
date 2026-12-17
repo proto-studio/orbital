@@ -1614,7 +1614,9 @@ static void functionCallback(const FunctionCallbackInfo<Value>& info) {
     Isolate* isolate = info.GetIsolate();
     HandleScope handle_scope(isolate);
     
-    Local<External> data = info.Data().As<External>();
+    // Data() returned Local<Value> and was removed in V8 15.9. DataV2()
+    // returns Local<Data>, which External still is.
+    Local<External> data = info.DataV2().As<External>();
 #if V8_MAJOR_VERSION >= 15
     int callback_id = static_cast<int>(reinterpret_cast<intptr_t>(data->Value(kExternalPointerTypeTagDefault)));
 #else
@@ -2474,9 +2476,10 @@ static void dynamicImportJob(const FunctionCallbackInfo<Value>& info) {
     HandleScope handle_scope(isolate);
     Local<Context> context = isolate->GetCurrentContext();
     ContextWrapper* cw = wrapperFromContext(context);
-    if (!cw || !info.Data()->IsArray()) return;
+    Local<Data> callback_data = info.DataV2();
+    if (!cw || !callback_data->IsValue() || !callback_data.As<Value>()->IsArray()) return;
 
-    Local<Array> data = info.Data().As<Array>();
+    Local<Array> data = callback_data.As<Value>().As<Array>();
     Local<Value> resolver_v, spec_v, referrer_v, attrs_v;
     if (!data->Get(context, 0).ToLocal(&resolver_v) ||
         !data->Get(context, 1).ToLocal(&spec_v) ||
