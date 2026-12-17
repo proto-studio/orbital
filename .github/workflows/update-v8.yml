@@ -479,8 +479,10 @@ jobs:
   # ---------------------------------------------------------------------------
   # A schedule or dispatch run is attached to main, so the build and glue jobs
   # never appear on the pull request. CI skips automated/update-v8-* branches.
-  # Write one status on the commit this run built. A push already has its own
-  # jobs on that commit, so it does not need this.
+  # Write one status on the commit this run built. When glue publishes a
+  # manifest, that commit is the pull request head and the one tests run
+  # against, so the final status goes there. A push already has its own jobs
+  # on that commit, so it does not need this.
   # ---------------------------------------------------------------------------
   note-pr:
     name: Note the update on the pull request
@@ -515,7 +517,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          SHA: ${{ needs.setup.outputs.sha }}
+          SHA: ${{ needs.glue.outputs.sha || needs.setup.outputs.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           FETCH: ${{ needs.fetch-v8.result }}
           BUILD: ${{ needs.build.result }}
