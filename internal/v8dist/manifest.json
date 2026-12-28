@@ -1,15 +1,15 @@
 {
-  "v8_version": "15.9.128.52",
+  "v8_version": "15.9.128.73",
   "module_version": "v0.5.1",
-  "source_commit": "aa50ac0055e90f378b2b2363a5870d1753920344",
-  "source_run_id": "50100894127",
-  "glue_inputs": "e0ce867f8a8bb8fb0cceb0057b46a16bf65d9bff53c63cc4b8c2621457ccce00",
+  "source_commit": "507395758753976e4e49d45df01e7c6e8cef7396",
+  "source_run_id": "50857150309",
+  "glue_inputs": "7b3b767d5eb8563c4db3a55598583de67cd20d7c3ca7d9ec40a33595af6f5ca6",
   "v8_build_config": "d91a8f8af02867726ee457a2f9f1fd80c75a0afba78d6f7b693be8c0f50dce99",
   "glue_build_files": {
     "v8-glue-sdk-darwin-arm64.tar.gz": "66e4031ba963bf2300cb1da33312cdfb5ab74f9eaf252dd8295911f418bf3563",
     "v8-glue-sdk-linux-amd64.tar.gz": "59f0d49267a75835b8a942796236729615ee36e5edbd5ca7cb6af8dbec5926f9",
     "v8-glue-sdk-linux-arm64.tar.gz": "7b2ad46c59c5241bdeea91a664fbbf0912b87426a6000330f4fc756f275eaa5b",
-    "v8-headers.tar.gz": "71908f06425529f61e0495075fad3f5b5ab9998feae20c728961077b73d14ce0"
+    "v8-headers.tar.gz": "726cf46a9398957663ef71abc2b79bc39129c1ee6ce99c5d4a30e49535cfa1db"
   },
   "owner": "proto-studio",
   "repo": "orbital",
@@ -18,19 +18,19 @@
       "goos": "linux",
       "goarch": "amd64",
       "filename": "v8-linux-amd64.tar.gz",
-      "sha256": "723fb2ddfc6d15acae9e47d4db4df695a59c1e2e482bb4f3bd187f3b11e0d5ee"
+      "sha256": "19a8b1094144ebaeb1950394d56dbc213606714a730e0d439c581491c87de070"
     },
     {
       "goos": "linux",
       "goarch": "arm64",
       "filename": "v8-linux-arm64.tar.gz",
-      "sha256": "3a55e4b31198fe719995855cfeea4fac7384152d80a0dde3b3f91004122bbc8b"
+      "sha256": "927301da33dbb2418611b07861139f3f19fb80d71efa10b5109e21aa30c595e4"
     },
     {
       "goos": "darwin",
       "goarch": "arm64",
       "filename": "v8-darwin-arm64.tar.gz",
-      "sha256": "e232bab2f438a51caafff89484b33dc1a0ecd287e545a753a131be3fec8c334d"
+      "sha256": "4b3f7adb5f3653dcb139697b3f7f20b69d9e4e60c1595939cb5c0fafe2bded0b"
     }
   ]
 }
