@@ -19,13 +19,16 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"proto.zip/studio/orbital/pkg/nodejs"
 	"proto.zip/studio/orbital/pkg/runtime"
 )
 
 func main() {
-	inst, err := nodejs.New(runtime.DefaultConfig())
+	cfg := runtime.DefaultConfig()
+	cfg.Stdout, cfg.Stderr = os.Stdout, os.Stderr // console output goes nowhere without these
+	inst, err := nodejs.New(cfg)
 	if err != nil {
 		panic(err)
 	}
@@ -106,13 +109,15 @@ Flags are documented in [`docs/cli-flags.md`](docs/cli-flags.md).
 ## Sandboxing
 
 A library runtime starts closed. With a zero `runtime.Config` or `runtime.DefaultConfig()`,
-scripts have no filesystem, no network and no processes, and see the errors Node reports when the
-OS refuses those operations: `EACCES` from `fs`, `EPERM` from connecting, listening and spawning,
+scripts have no filesystem, no network, no processes and no standard streams, and see the errors Node reports when the
+OS refuses those operations: `EACCES` from `fs`, `EPERM` from connecting, listening, spawning and
+using `process.stdin`, `process.stdout` and `process.stderr`,
 and `ENOTFOUND` for any name but `localhost`. `process.env` starts empty, and `os` describes a
 made-up host. Each `Config` field grants one kind of access when you set it:
 
 | Field | Closed default | To grant access |
 | --- | --- | --- |
+| `Stdin`, `Stdout`, `Stderr` | `ClosedStream{}`; `console` prints nothing | `os.Stdin`, or any `io.Reader`; `os.Stdout`, or any `io.Writer` |
 | `Filesystem` | `NewNoOpFilesystem()` | `NewLocalFilesystem(root)`, `NewMemoryFilesystem()` |
 | `SocketFactory` | `NewNoOpSocketFactory()` | `NewRealSocketFactory()`, `NewFilteredSocketFactory(nil, policy)` |
 | `HTTPClient` | refuses `fetch` | `NewRealHTTPClient()`, `NewFilteredHTTPClient(nil, policy)` |
@@ -147,6 +152,11 @@ default to 0, which allows none: set them whenever you grant network or filesyst
 more fails with `EMFILE`, as at the OS's descriptor limit. A negative value means no limit beyond
 the OS's, which the `orbital` CLI uses. Neither applies while its access is closed, as nothing
 opens: a refused call fails with the error above, not `EMFILE`.
+
+`Stdin`, `Stdout` and `Stderr` are what `process.stdin`, `process.stdout` and `process.stderr`, file
+descriptors 0 to 2, and `console` use. Scripts can use them from several goroutines at once, so each
+must be safe for that: an `*os.File` is, and a `bytes.Buffer` needs a lock around it. A `console`
+given a `Writer` of its own, with `SetWriter` or `console.NewWithWriter`, writes there instead.
 
 See [`docs/network.md`](docs/network.md) for how the network modules, TLS and DNS use these controls,
 and [`docs/child-processes.md`](docs/child-processes.md) for `ProcessSpawner`: the built-in

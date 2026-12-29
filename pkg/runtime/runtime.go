@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,9 @@ type Runtime struct {
 	eventLoop         *EventLoop
 	modules           map[string]Module
 	nativeModules     map[string]*v8.Value // User-registered native modules
+	stdin             io.Reader
+	stdout            io.Writer
+	stderr            io.Writer
 	filesystem        Filesystem
 	fsLimit           *isolateMemoryLimit // the isolate's limit on a MemoryFilesystem, if fs is one
 	unlimitFS         func()              // removes fsLimit from the filesystem
@@ -72,15 +76,35 @@ type Module interface {
 // Config contains configuration options for creating a runtime.
 //
 // Every field that grants access to the host is closed when nil: a zero Config gives
-// scripts no filesystem, no network and no processes, and they see the errors Node
-// reports when the OS refuses those operations. Set a field to grant that access, for
-// example NewLocalFilesystem(root), NewRealSocketFactory() or NewRealProcessSpawner().
+// scripts no filesystem, no network, no processes and no standard streams, and they see the
+// errors Node reports when the OS refuses those operations. Set a field to grant that
+// access, for example NewLocalFilesystem(root), NewRealSocketFactory() or
+// NewRealProcessSpawner().
 // The orbital CLI sets the real implementations, as Node behaves.
 type Config struct {
 	// EnableConsole enables the console global object
 	EnableConsole bool
 	// EnableTimers enables setTimeout, setInterval, etc.
 	EnableTimers bool
+	// Stdin is what process.stdin and file descriptor 0 read. Stdout is what
+	// process.stdout, descriptor 1 and console write to, and Stderr is what
+	// process.stderr, descriptor 2 and console's errors and warnings write to. A console
+	// given a Writer of its own writes there instead. isTTY is true for a stream that is
+	// a terminal (see IsTerminal).
+	//
+	// If nil, the stream is closed: reading or writing it fails with EPERM, and console
+	// prints nothing. The host's own streams are never used unless set here, as the
+	// orbital CLI does.
+	//
+	// Scripts can use a stream from several goroutines at once, so each must be safe for
+	// that, as an *os.File is and a bytes.Buffer isn't. A read still waiting when the
+	// runtime is disposed isn't interrupted, and what it reads is dropped.
+	//
+	// A child process can inherit only a stream that is an *os.File; see
+	// docs/child-processes.md.
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
 	// Filesystem is the filesystem implementation to use.
 	// If nil, NewNoOpFilesystem() refuses every operation with EACCES, and require and
 	// import of files fail as they do in Node for a file it can't read.
@@ -213,7 +237,8 @@ type Config struct {
 }
 
 // DefaultConfig returns a configuration with the console and timers enabled. Like a zero
-// Config, it gives scripts no filesystem, no network and no processes.
+// Config, it gives scripts no filesystem, no network, no processes and no standard streams,
+// so console prints nothing until Stdout and Stderr are set.
 func DefaultConfig() *Config {
 	return &Config{
 		EnableConsole: true,
@@ -292,6 +317,16 @@ func New(cfg *Config) (*Runtime, error) {
 		}
 	}
 
+	stdin, stdout, stderr := cfg.Stdin, cfg.Stdout, cfg.Stderr
+	if stdin == nil {
+		stdin = ClosedStream{}
+	}
+	if stdout == nil {
+		stdout = ClosedStream{}
+	}
+	if stderr == nil {
+		stderr = ClosedStream{}
+	}
 	sysInfo := cfg.SystemInfo
 	if sysInfo == nil {
 		sysInfo = NewSandboxedSystemInfo(nil)
@@ -345,6 +380,9 @@ func New(cfg *Config) (*Runtime, error) {
 		eventLoop:       eventLoop,
 		modules:         make(map[string]Module),
 		nativeModules:   make(map[string]*v8.Value),
+		stdin:           stdin,
+		stdout:          stdout,
+		stderr:          stderr,
 		filesystem:      fs,
 		fsLimit:         fsLimit,
 		unlimitFS:       unlimitFS,

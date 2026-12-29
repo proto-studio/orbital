@@ -1,5 +1,5 @@
-// tty - terminal helpers. isatty() is backed by a real fstat on the fd (see
-// tty.go). ReadStream/WriteStream provide the TTY stream surface libraries
+// tty - terminal helpers. isatty() is backed by the runtime's streams for
+// fd 0-2 and a real fstat on any other (see tty.go). ReadStream/WriteStream provide the TTY stream surface libraries
 // probe for (color depth, window size, raw mode); actual byte I/O for fd 1/2
 // delegates to process.stdout/stderr.
 (function(global) {

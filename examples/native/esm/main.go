@@ -15,7 +15,9 @@ import (
 )
 
 func main() {
-	inst, err := nodejs.New(runtime.DefaultConfig())
+	cfg := runtime.DefaultConfig()
+	cfg.Stdout, cfg.Stderr = os.Stdout, os.Stderr
+	inst, err := nodejs.New(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to create runtime: %v\n", err)
 		os.Exit(1)

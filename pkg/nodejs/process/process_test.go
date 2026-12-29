@@ -1,6 +1,7 @@
 package process
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -338,14 +339,25 @@ func TestExitWithoutEvents(t *testing.T) {
 // An embedder can register process without the buffer module, and writing to stdout still
 // works.
 func TestStdoutWithoutBuffer(t *testing.T) {
-	rt := setupRuntime(t)
+	var stdout bytes.Buffer
+	rt, err := runtime.New(&runtime.Config{Stdout: &stdout})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer rt.Dispose()
-	result, err := rt.RunScript(`String(process.stdout.write('') && process.stdout.write(new Uint8Array(0)))`, "test.js")
+	if err := New().Register(rt); err != nil {
+		t.Fatal(err)
+	}
+	// stderr is closed, and a failed write needs neither events nor timers to report it.
+	result, err := rt.RunScript(`String(process.stdout.write('h\u00e9') && process.stdout.write(new Uint8Array([33])) && !process.stderr.write('x'))`, "test.js")
 	if err != nil {
 		t.Fatalf("write threw: %v", err)
 	}
 	if result.String() != "true" {
 		t.Fatalf("write returned %s", result.String())
+	}
+	if stdout.String() != "hé!" {
+		t.Fatalf("stdout got %q", stdout.String())
 	}
 }
 

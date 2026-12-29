@@ -97,7 +97,8 @@ func NewStandardWriter(stdout, stderr io.Writer) *StandardWriter {
 	}
 }
 
-// DefaultWriter creates a writer using os.Stdout and os.Stderr.
+// DefaultWriter creates a writer using the host's os.Stdout and os.Stderr. A console without
+// a writer of its own doesn't use it: it writes to Config.Stdout and Config.Stderr.
 func DefaultWriter() *StandardWriter {
 	return NewStandardWriter(os.Stdout, os.Stderr)
 }
@@ -204,7 +205,7 @@ func NewColorFormatter(colors bool) *ColorFormatter {
 	}
 }
 
-// AutoColorFormatter creates a formatter that auto-detects TTY for colors.
+// AutoColorFormatter creates a formatter with colors if the host's os.Stdout is a terminal.
 func AutoColorFormatter() *ColorFormatter {
 	// Check if stdout is a terminal
 	colors := term.IsTerminal(int(os.Stdout.Fd()))

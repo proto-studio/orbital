@@ -62,6 +62,10 @@ func (t *TTY) isatty(info *v8.FunctionCallbackInfo) *v8.Value {
 	if fd < 0 {
 		return ctx.NewBoolean(false)
 	}
+	// Descriptors 0-2 are the runtime's streams, whatever the host's are.
+	if stream := t.rt.StdioStream(fd); stream != nil {
+		return ctx.NewBoolean(runtime.IsTerminal(stream))
+	}
 	// Inspect the fd via a raw fstat rather than os.NewFile: os.NewFile attaches
 	// a finalizer that closes the descriptor when the *os.File is garbage
 	// collected. Because we only borrow the fd (it belongs to the process's
