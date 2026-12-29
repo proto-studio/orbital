@@ -3,8 +3,10 @@ package nodejs
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -297,5 +299,128 @@ console.log(e);
 	}
 	if !strings.Contains(stdout.String(), "Error: boom") || !strings.Contains(stdout.String(), "[cause]: undefined") {
 		t.Errorf("stdout = %q", stdout)
+	}
+}
+
+// streamWriter is a console writer that marks what it's given and writes it to a stream.
+type streamWriter struct {
+	mark string
+	out  *recordingStream
+}
+
+func (w streamWriter) Log(m string)   { io.WriteString(w.out, w.mark+m+"\n") }
+func (w streamWriter) Warn(m string)  { w.Log(m) }
+func (w streamWriter) Error(m string) { w.Log(m) }
+func (w streamWriter) Clear()         {}
+
+// markFormatter marks every value it formats.
+type markFormatter struct{ runtime.PlainFormatter }
+
+func (*markFormatter) FormatValue(value any, _ runtime.ValueType) string {
+	return fmt.Sprintf("<%v>", value)
+}
+
+// realmsScript prints from the main runtime, a worker, a worker's worker and a loader realm.
+const realmsScript = `
+const { Worker } = require('worker_threads');
+const print = (name) => "console.log('" + name + "', 1); process.stdout.write('" + name + " stream\\n', () => {}); process.stdout.on('error', () => {});";
+(0, eval)(print('main'));
+require('fs').writeFileSync('/loader.mjs', print('loader'));
+require('module').register('file:///loader.mjs');
+const nested = "new (require('worker_threads').Worker)(" + JSON.stringify(print('nested')) + ", { eval: true });";
+new Worker(print('worker') + nested, { eval: true }).on('exit', () => done({}));
+`
+
+func TestStdio_WorkersInherit(t *testing.T) {
+	console1 := []string{"loader 1", "main 1", "nested 1", "worker 1"}
+	marked := []string{"w:loader <1>", "w:main <1>", "w:nested <1>", "w:worker <1>"}
+	streams := []string{"loader stream", "main stream", "nested stream", "worker stream"}
+	for name, test := range map[string]struct {
+		stdout, writer bool
+		want           []string
+	}{
+		"streams":            {stdout: true, want: append(append([]string{}, console1...), streams...)},
+		"writer":             {writer: true, want: marked},
+		"streams and writer": {stdout: true, writer: true, want: append(append([]string{}, streams...), marked...)},
+		"closed":             {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := &recordingStream{}
+			host := hostOutput(t, func() {
+				cfg := &runtime.Config{MaxWorkers: -1, MaxOpenFiles: -1, Filesystem: runtime.NewMemoryFilesystem()}
+				if test.stdout {
+					cfg.Stdout = out
+				}
+				inst := newStdioInstance(t, cfg)
+				if test.writer {
+					mod, _ := inst.Runtime.GetModule("console")
+					mod.(*console.Console).SetWriter(streamWriter{"w:", out})
+					mod.(*console.Console).SetFormatter(&markFormatter{})
+				}
+				runIn(t, inst, realmsScript)
+			})
+			got := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+			if out.String() == "" {
+				got = nil
+			}
+			slices.Sort(got)
+			slices.Sort(test.want)
+			if !slices.Equal(got, test.want) {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+			if host != "" {
+				t.Errorf("the host's streams got %q", host)
+			}
+		})
+	}
+}
+
+// A stream the parent doesn't have fails in its workers with the same error.
+func TestStdio_UnsetStreamsAreClosedInWorkers(t *testing.T) {
+	inst := newStdioInstance(t, &runtime.Config{MaxWorkers: 1})
+	got := runIn(t, inst, `
+new (require('worker_threads').Worker)(`+"`"+`
+const fs = require('fs');
+const code = (fn) => { try { fn(); return null; } catch (e) { return e.code; } };
+require('worker_threads').parentPort.postMessage({
+  read: code(() => fs.readSync(0, Buffer.alloc(1))), write: code(() => fs.writeSync(1, 'x')),
+});
+`+"`"+`, { eval: true }).on('message', done);
+`)
+	wantJSON(t, got, map[string]any{"read": "EPERM", "write": "EPERM"})
+}
+
+// A writer set while a worker runs applies to that worker.
+func TestStdio_RunningWorkerUsesALaterWriter(t *testing.T) {
+	first, second := &recordingStream{}, &recordingStream{}
+	inst := newStdioInstance(t, &runtime.Config{MaxWorkers: 1})
+	mod, _ := inst.Runtime.GetModule("console")
+	con := mod.(*console.Console)
+	con.SetWriter(streamWriter{"", first})
+	swap, err := inst.Runtime.Isolate().NewFunctionTemplate(func(*v8.FunctionCallbackInfo) *v8.Value {
+		con.SetWriter(streamWriter{"", second})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn, err := swap.GetFunction(inst.Runtime.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Runtime.SetGlobal("swap", fn); err != nil {
+		t.Fatal(err)
+	}
+	runIn(t, inst, `
+const w = new (require('worker_threads').Worker)(`+"`"+`
+const { parentPort } = require('worker_threads');
+console.log('before');
+parentPort.on('message', () => { console.log('after'); parentPort.close(); process.exit(); });
+parentPort.postMessage('ready');
+`+"`"+`, { eval: true });
+w.on('message', () => { swap(); w.postMessage('go'); }).on('exit', () => done({}));
+`)
+	if first.String() != "before\n" || second.String() != "after\n" {
+		t.Errorf("first writer got %q, second got %q", first, second)
 	}
 }

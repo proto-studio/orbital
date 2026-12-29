@@ -96,6 +96,8 @@ type Config struct {
 	// prints nothing. The host's own streams are never used unless set here, as the
 	// orbital CLI does.
 	//
+	// Workers and loader realms use the same streams.
+	//
 	// Scripts can use a stream from several goroutines at once, so each must be safe for
 	// that, as an *os.File is and a bytes.Buffer isn't. A read still waiting when the
 	// runtime is disposed isn't interrupted, and what it reads is dropped.
