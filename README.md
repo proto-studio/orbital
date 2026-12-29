@@ -157,6 +157,8 @@ opens: a refused call fails with the error above, not `EMFILE`.
 descriptors 0 to 2, and `console` use. Scripts can use them from several goroutines at once, so each
 must be safe for that: an `*os.File` is, and a `bytes.Buffer` needs a lock around it. A `console`
 given a `Writer` of its own, with `SetWriter` or `console.NewWithWriter`, writes there instead.
+Workers and `module.register` loader realms use the same streams, and the same `Writer`, even one set
+after they started, so a `Writer` must be safe for concurrent use too.
 
 See [`docs/network.md`](docs/network.md) for how the network modules, TLS and DNS use these controls,
 and [`docs/child-processes.md`](docs/child-processes.md) for `ProcessSpawner`: the built-in

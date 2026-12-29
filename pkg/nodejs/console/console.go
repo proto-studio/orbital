@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"proto.zip/studio/orbital/pkg/nodejs/internal/inspectjs"
@@ -22,10 +23,10 @@ var consoleInspectJS string
 
 // Console provides console logging functionality.
 type Console struct {
-	// writer and formatter are the ones the embedder gave, or nil to use the runtime's
-	// standard streams, set during Register.
-	writer       runtime.Writer
-	formatter    runtime.Formatter
+	// custom holds the writer and formatter the embedder gave, shared with the consoles
+	// from Child. Without them, the console uses the runtime's standard streams, set
+	// during Register.
+	custom       *customOutput
 	stdWriter    runtime.Writer
 	stdFormatter runtime.Formatter
 
@@ -54,6 +55,13 @@ type Console struct {
 	ctx *v8.Context
 }
 
+// customOutput is the writer and formatter an embedder gave a console, each nil if it gave
+// none. The runtime's workers read them on goroutines of their own.
+type customOutput struct {
+	writer    atomic.Pointer[runtime.Writer]
+	formatter atomic.Pointer[runtime.Formatter]
+}
+
 // New creates a new Console module that writes to the runtime's Config.Stdout and
 // Config.Stderr, in color if Stdout is a terminal.
 func New() *Console {
@@ -68,11 +76,24 @@ func NewWithWriter(w runtime.Writer) *Console {
 // NewWithWriterAndFormatter creates a Console with custom writer and formatter. A nil one is
 // the default New uses.
 func NewWithWriterAndFormatter(w runtime.Writer, f runtime.Formatter) *Console {
+	c := newConsole(&customOutput{})
+	c.SetWriter(w)
+	c.SetFormatter(f)
+	return c
+}
+
+// Child creates a Console for a runtime that c's runtime starts, such as a worker. It prints
+// with the writer and formatter c has, including ones set later, and otherwise to its own
+// runtime's Config.Stdout and Config.Stderr.
+func (c *Console) Child() *Console {
+	return newConsole(c.custom)
+}
+
+func newConsole(custom *customOutput) *Console {
 	return &Console{
-		writer:    w,
-		formatter: f,
-		timers:    make(map[string]time.Time),
-		counts:    make(map[string]int),
+		custom: custom,
+		timers: make(map[string]time.Time),
+		counts: make(map[string]int),
 
 		// Until Register gives them the runtime's streams.
 		stdWriter:    runtime.NewNoOpWriter(),
@@ -82,29 +103,40 @@ func NewWithWriterAndFormatter(w runtime.Writer, f runtime.Formatter) *Console {
 
 // Writer returns the current writer.
 func (c *Console) Writer() runtime.Writer {
-	if c.writer == nil {
-		return c.stdWriter
+	if w := c.custom.writer.Load(); w != nil {
+		return *w
 	}
-	return c.writer
+	return c.stdWriter
 }
 
 // Formatter returns the current formatter.
 func (c *Console) Formatter() runtime.Formatter {
-	if c.formatter == nil {
-		return c.stdFormatter
+	if f := c.custom.formatter.Load(); f != nil {
+		return *f
 	}
-	return c.formatter
+	return c.stdFormatter
 }
 
 // SetWriter sets the console writer. nil goes back to the runtime's Config.Stdout and
-// Config.Stderr.
+// Config.Stderr. The workers and loader realms of a runtime from nodejs.New use the writer
+// too, including ones already running, so it must be safe to call from several goroutines at
+// once.
 func (c *Console) SetWriter(w runtime.Writer) {
-	c.writer = w
+	if w == nil {
+		c.custom.writer.Store(nil)
+		return
+	}
+	c.custom.writer.Store(&w)
 }
 
-// SetFormatter sets the console formatter. nil goes back to the default.
+// SetFormatter sets the console formatter. nil goes back to the default. Workers
+// use it too, as they do the writer.
 func (c *Console) SetFormatter(f runtime.Formatter) {
-	c.formatter = f
+	if f == nil {
+		c.custom.formatter.Store(nil)
+		return
+	}
+	c.custom.formatter.Store(&f)
 }
 
 // Name returns the module name.

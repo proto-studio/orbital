@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"golang.org/x/term"
 )
@@ -42,6 +43,8 @@ const (
 
 // Writer defines the interface for console output.
 // Implement this interface to customize where and how console output is written.
+// A runtime's workers print to its writer from goroutines of their own, so a Writer must be
+// safe to call from several at once.
 type Writer interface {
 	// Log writes a log message (console.log, console.info, console.debug)
 	Log(message string)
@@ -55,6 +58,7 @@ type Writer interface {
 
 // Formatter defines the interface for formatting values.
 // Implement this interface to customize how values are displayed.
+// Like a Writer, it must be safe to call from several goroutines at once.
 type Formatter interface {
 	// FormatValue formats a value for display
 	FormatValue(value interface{}, valueType ValueType) string
@@ -83,7 +87,8 @@ const (
 	TypeSet
 )
 
-// StandardWriter implements Writer using io.Writer.
+// StandardWriter implements Writer using io.Writer. It is safe to call from several
+// goroutines at once if its outputs are.
 type StandardWriter struct {
 	stdout io.Writer
 	stderr io.Writer
@@ -123,8 +128,11 @@ func (w *StandardWriter) Clear() {
 	fmt.Fprint(w.stdout, "\033[2J\033[H")
 }
 
-// BufferedWriter captures console output for testing or integration.
+// BufferedWriter captures console output for testing or integration. Its methods can be
+// called from several goroutines at once, but read its fields only once nothing is printing:
+// a runtime's workers may still be, until it's disposed.
 type BufferedWriter struct {
+	mu            sync.Mutex
 	LogMessages   []string
 	WarnMessages  []string
 	ErrorMessages []string
@@ -142,26 +150,36 @@ func NewBufferedWriter() *BufferedWriter {
 
 // Log appends a log message to the buffer.
 func (w *BufferedWriter) Log(message string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.LogMessages = append(w.LogMessages, message)
 }
 
 // Warn appends a warning message to the buffer.
 func (w *BufferedWriter) Warn(message string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.WarnMessages = append(w.WarnMessages, message)
 }
 
 // Error appends an error message to the buffer.
 func (w *BufferedWriter) Error(message string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.ErrorMessages = append(w.ErrorMessages, message)
 }
 
 // Clear increments the clear counter.
 func (w *BufferedWriter) Clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.ClearCount++
 }
 
 // Reset clears all captured messages.
 func (w *BufferedWriter) Reset() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.LogMessages = w.LogMessages[:0]
 	w.WarnMessages = w.WarnMessages[:0]
 	w.ErrorMessages = w.ErrorMessages[:0]

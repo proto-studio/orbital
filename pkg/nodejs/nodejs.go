@@ -62,7 +62,8 @@ type Instance struct {
 // (the same set used by the orbital CLI). cfg may be nil for runtime.DefaultConfig().
 //
 // Worker and module.register hooks receive equally complete runtimes built from
-// the same configuration. That binding is per instance: runtimes created by
+// the same configuration, with the same standard streams, and print with the writer and
+// formatter set on this runtime's console. That binding is per instance: runtimes created by
 // separate New calls never observe each other's configuration.
 func New(cfg *runtime.Config) (*Instance, error) {
 	if cfg == nil {
@@ -85,7 +86,7 @@ func Register(rt *runtime.Runtime) (*esm.ESM, error) {
 		return nil, fmt.Errorf("nodejs: runtime is nil")
 	}
 	loader := esm.New()
-	if err := registerModules(rt, loader, worker_threads.New()); err != nil {
+	if err := registerModules(rt, loader, worker_threads.New(), console.New()); err != nil {
 		return nil, err
 	}
 	return loader, nil
@@ -96,17 +97,18 @@ func Register(rt *runtime.Runtime) (*esm.ESM, error) {
 // Callers who register a custom subset should preserve relative ordering for
 // interdependent modules (e.g. webcrypto after crypto, module last).
 func Modules() []runtime.Module {
-	return defaultModules(esm.New(), worker_threads.New())
+	return defaultModules(esm.New(), worker_threads.New(), console.New())
 }
 
 func newInstance(cfg *runtime.Config) (*Instance, error) {
-	return newChild(cfg, cfg)
+	return newChild(cfg, cfg, console.New())
 }
 
-// newChild makes a runtime from own, whose workers and loader realms are built from cfg.
+// newChild makes a runtime from own that prints with con. Its workers and loader realms are
+// built from cfg, and share the writer and formatter the embedder sets on con.
 // A worker's own configuration lowers its heap limits to what the script asked for; its
 // workers start from cfg again.
-func newChild(cfg, own *runtime.Config) (*Instance, error) {
+func newChild(cfg, own *runtime.Config, con *console.Console) (*Instance, error) {
 	rt, err := runtime.New(own)
 	if err != nil {
 		return nil, err
@@ -116,8 +118,12 @@ func newChild(cfg, own *runtime.Config) (*Instance, error) {
 	// holds cfg, not rt, so it stays valid if this runtime is disposed first, and
 	// nested workers and loader realms inherit the same configuration, sharing its
 	// MemoryBudget.
+	//
+	// childConsole is never registered: it carries con's writer and formatter without
+	// holding on to rt, which con does.
+	childConsole := con.Child()
 	provider := func() (*runtime.Runtime, error) {
-		inst, err := newInstance(cfg)
+		inst, err := newChild(cfg, cfg, childConsole.Child())
 		if err != nil {
 			return nil, err
 		}
@@ -128,7 +134,7 @@ func newChild(cfg, own *runtime.Config) (*Instance, error) {
 		if configure != nil {
 			configure(&workerCfg)
 		}
-		inst, err := newChild(cfg, &workerCfg)
+		inst, err := newChild(cfg, &workerCfg, childConsole.Child())
 		if err != nil {
 			return nil, err
 		}
@@ -136,7 +142,7 @@ func newChild(cfg, own *runtime.Config) (*Instance, error) {
 	}
 
 	loader := esm.NewWithLoaderProvider(provider)
-	if err := registerModules(rt, loader, worker_threads.NewWithProvider(workerProvider)); err != nil {
+	if err := registerModules(rt, loader, worker_threads.NewWithProvider(workerProvider), con); err != nil {
 		oom := rt.OutOfMemory()
 		rt.Dispose()
 		if oom {
@@ -149,8 +155,8 @@ func newChild(cfg, own *runtime.Config) (*Instance, error) {
 	return &Instance{Runtime: rt, ESM: loader}, nil
 }
 
-func registerModules(rt *runtime.Runtime, loader *esm.ESM, workers *worker_threads.WorkerThreads) error {
-	for _, mod := range defaultModules(loader, workers) {
+func registerModules(rt *runtime.Runtime, loader *esm.ESM, workers *worker_threads.WorkerThreads, con *console.Console) error {
+	for _, mod := range defaultModules(loader, workers, con) {
 		if err := rt.RegisterModule(mod); err != nil {
 			return fmt.Errorf("failed to register %s module: %w", mod.Name(), err)
 		}
@@ -158,12 +164,12 @@ func registerModules(rt *runtime.Runtime, loader *esm.ESM, workers *worker_threa
 	return nil
 }
 
-func defaultModules(loader *esm.ESM, workers *worker_threads.WorkerThreads) []runtime.Module {
+func defaultModules(loader *esm.ESM, workers *worker_threads.WorkerThreads, con *console.Console) []runtime.Module {
 	netModule := net.New()
 	// Order matters — see comments. CommonJS module system must be last.
 	return []runtime.Module{
 		abort.New(), // AbortController/AbortSignal globals - early for other modules
-		console.New(),
+		con,
 		timers.New(),
 		events.New(),
 		process.New(),
