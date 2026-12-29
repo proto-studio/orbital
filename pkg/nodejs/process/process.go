@@ -442,12 +442,14 @@ func (p *Process) Register(rt *goruntime.Runtime) error {
 		}
 		// Reports a failed write as Node's stdout and stderr do: to the write's callback, and
 		// then as an 'error' event, which is an uncaught exception if nothing listens. The
-		// stream stays open, and the next write is tried too.
+		// stream stays open, and the next write is tried too. A callback marked ignoresError,
+		// which a process warning's is, stops the event.
 		function failWrite(s, failure, cb) {
 			var err = new Error('write ' + failure[1]);
 			err.errno = failure[0];
 			err.code = failure[1];
 			err.syscall = 'write';
+			if (cb && cb.ignoresError) return;
 			// Without the timers module there is no nextTick.
 			var later = typeof process.nextTick === 'function' ? process.nextTick : function (fn) { fn(); };
 			later(function () {
@@ -674,16 +676,13 @@ const processWarningJS = `(function () {
 
 	var traceHintShown = false;
 
-	function ignore() {}
-
 	// As in Node, a warning that can't be written is dropped, not an error of the program's.
 	function write(message) {
 		var stderr = process.stderr;
 		if (stderr && typeof stderr.write === 'function') {
-			if (stderr.listeners('error').indexOf(ignore) < 0) stderr.once('error', ignore);
-			stderr.write(message + '\n', function (err) {
-				if (!err) stderr.removeListener('error', ignore);
-			});
+			var ignore = function () {};
+			ignore.ignoresError = true; // see failWrite
+			stderr.write(message + '\n', ignore);
 		} else if (typeof console !== 'undefined' && typeof console.error === 'function') {
 			console.error(message);
 		}
