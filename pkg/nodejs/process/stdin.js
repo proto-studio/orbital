@@ -24,9 +24,20 @@
     }
 
     let referenced = true;
+    // Set while a paused stdin wants nothing. What the read then under way gets is kept in
+    // late until something wants data again, as it would wait in the pipe for Node.
+    let stopped = false;
+    let late = null;
     const stdin = new streams.Readable({
       highWaterMark: 65536,
       read(size) {
+        stopped = false;
+        if (late) {
+          const [failure, data] = late;
+          late = null;
+          onread(failure, data);
+          return;
+        }
         native.read(size, onread);
         native.hold(referenced);
       },
@@ -37,6 +48,10 @@
     });
     function onread(failure, data) {
       if (stdin.destroyed) return;
+      if (stopped) {
+        late = [failure, data];
+        return;
+      }
       if (failure) {
         const err = new Error('read ' + failure[1]);
         err.errno = failure[0];
@@ -51,6 +66,7 @@
     stdin.on('pause', () => process.nextTick(() => {
       if (stdin.readableFlowing) return;
       stdin._readableState.reading = false;
+      stopped = true;
       native.hold(false);
     }));
     stdin.ref = function () {

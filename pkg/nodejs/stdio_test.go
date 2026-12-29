@@ -37,12 +37,14 @@ func (s *recordingStream) String() string {
 	return s.buf.String()
 }
 
+const stdioTimeout = 10 * time.Second
+
 // newStdioInstance makes a runtime from cfg as it is, with no stream filled in.
 func newStdioInstance(t *testing.T, cfg *runtime.Config) *Instance {
 	t.Helper()
 	cfg.EnableConsole = true
 	cfg.EnableTimers = true
-	cfg.Timeout = 20 * time.Second
+	cfg.Timeout = stdioTimeout
 	inst, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +112,7 @@ const thrown = (fn) => { try { fn(); return null; } catch (e) { return info(e); 
 console.log('dropped');
 console.error('dropped');
 process.emitWarning('dropped');
+process.emitWarning('dropped too');
 const sync = [
   thrown(() => fs.writeSync(1, 'x')), thrown(() => fs.writevSync(2, [Buffer.from('x')])),
   thrown(() => fs.readSync(0, Buffer.alloc(1))), thrown(() => fs.readSync(0, Buffer.alloc(1), 0, 1, 0)),
@@ -166,6 +169,19 @@ func TestStdio_StdinReads(t *testing.T) {
 	}
 }
 
+// runToEnd runs a script that has to end by itself. Run returns no error at Config.Timeout, so
+// the time it took tells a script that ended from one that was stopped.
+func runToEnd(t *testing.T, inst *Instance, script string) {
+	t.Helper()
+	start := time.Now()
+	if _, err := inst.Runtime.Run(script, "test.js"); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > stdioTimeout/2 {
+		t.Fatalf("the program was still running after %v", took)
+	}
+}
+
 // As in Node, stdin keeps the program running only while it's reading: not when a script just
 // looks at it, pauses it, unrefs it or destroys it. What arrives while it's paused isn't lost.
 func TestStdio_WaitingStdinDoesNotHoldTheProgram(t *testing.T) {
@@ -179,11 +195,26 @@ func TestStdio_WaitingStdinDoesNotHoldTheProgram(t *testing.T) {
 			r, w := io.Pipe()
 			defer w.Close()
 			inst := newStdioInstance(t, &runtime.Config{Stdin: r})
-			if _, err := inst.Runtime.Run(script, "test.js"); err != nil || inst.Runtime.IsKilled() {
-				t.Fatalf("err %v, killed %v", err, inst.Runtime.IsKilled())
-			}
+			runToEnd(t, inst, script)
 		})
 	}
+
+	// Other work keeps this one running when the input arrives, which must not start stdin
+	// reading again.
+	t.Run("paused with input", func(t *testing.T) {
+		r, w := io.Pipe()
+		defer w.Close()
+		go func() {
+			time.Sleep(60 * time.Millisecond)
+			io.WriteString(w, "late")
+		}()
+		inst := newStdioInstance(t, &runtime.Config{Stdin: r})
+		runToEnd(t, inst, `
+process.stdin.on('data', () => {});
+setTimeout(() => process.stdin.pause(), 20);
+setTimeout(() => {}, 150);
+`)
+	})
 
 	r, w := io.Pipe()
 	inst := newStdioInstance(t, &runtime.Config{Stdin: r})
