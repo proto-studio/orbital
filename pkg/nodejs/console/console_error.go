@@ -219,7 +219,7 @@ func (c *Console) renderError(v *v8.Value, info errorInfo, depth int) string {
 		val, err := v.Get(key.name)
 		var valStr string
 		if err != nil || val == nil {
-			valStr = c.formatter.FormatValue("undefined", runtime.TypeUndefined)
+			valStr = c.Formatter().FormatValue("undefined", runtime.TypeUndefined)
 		} else {
 			// Pass depth through. formatValueQuotedWithDepth decrements once
 			// for arrays and objects, and an AggregateError's `errors` array

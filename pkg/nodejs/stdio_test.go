@@ -251,3 +251,20 @@ func TestStdio_ConsoleWriterTakesPrecedence(t *testing.T) {
 		t.Errorf("writer got %q, stdout got %q", writer.LogMessages, stdout)
 	}
 }
+
+// A console without a formatter of its own uses the default one everywhere, including for an
+// error whose cause can't be read.
+func TestStdio_DefaultFormatterPrintsUnreadableProperty(t *testing.T) {
+	stdout := &recordingStream{}
+	inst := newStdioInstance(t, &runtime.Config{Stdout: stdout})
+	if _, err := inst.Runtime.Run(`
+const e = new Error('boom');
+Object.defineProperty(e, 'cause', { get() { throw new Error('unreadable'); } });
+console.log(e);
+`, "test.js"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "Error: boom") || !strings.Contains(stdout.String(), "[cause]: undefined") {
+		t.Errorf("stdout = %q", stdout)
+	}
+}
