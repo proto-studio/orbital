@@ -226,13 +226,36 @@ func handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// outputBuffer collects a script's output. Scripts can write from several goroutines at once,
+// so it locks.
+type outputBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *outputBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *outputBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func executeInSandbox(code string, sandboxDir string, requestID uint64, timeout time.Duration) (output string, execErr error, wasKilled bool, killReason string) {
 	// Create output buffer
-	var outputBuf bytes.Buffer
+	var outputBuf outputBuffer
 
 	// Create runtime config with sandbox settings
 	cfg := runtime.DefaultConfig()
-	
+
+	// console, process.stdout and process.stderr all write to our buffer
+	cfg.Stdout = &outputBuf
+	cfg.Stderr = &outputBuf
+
 	// Filesystem sandboxed to the unique directory
 	cfg.Filesystem = runtime.NewLocalFilesystem(sandboxDir)
 	cfg.DocumentRoot = sandboxDir
@@ -276,10 +299,10 @@ func executeInSandbox(code string, sandboxDir string, requestID uint64, timeout 
 		log.Printf("Request %d: completed (killed=%v)", requestID, wasKilled)
 	}()
 
-	// Register modules with custom console that writes to our buffer
+	// Register modules
 	modules := []runtime.Module{
 		abort.New(),
-		console.NewWithWriter(runtime.NewStandardWriter(&outputBuf, &outputBuf)),
+		console.New(),
 		timers.New(),
 		events.New(),
 		process.New(),
