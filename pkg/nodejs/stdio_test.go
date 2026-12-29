@@ -1,0 +1,253 @@
+package nodejs
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"proto.zip/studio/orbital/pkg/nodejs/console"
+	"proto.zip/studio/orbital/pkg/runtime"
+	"proto.zip/studio/orbital/pkg/v8"
+)
+
+// recordingStream is an embedder's output stream that keeps what it's given, or fails.
+type recordingStream struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	err error
+}
+
+func (s *recordingStream) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return 0, s.err
+	}
+	return s.buf.Write(p)
+}
+
+func (s *recordingStream) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
+}
+
+// newStdioInstance makes a runtime from cfg as it is, with no stream filled in.
+func newStdioInstance(t *testing.T, cfg *runtime.Config) *Instance {
+	t.Helper()
+	cfg.EnableConsole = true
+	cfg.EnableTimers = true
+	cfg.Timeout = 20 * time.Second
+	inst, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(inst.Runtime.Dispose)
+	return inst
+}
+
+// hostOutput runs fn with the host's stdout and stderr captured, and returns what reached them.
+func hostOutput(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = w, w
+	defer func() { os.Stdout, os.Stderr = stdout, stderr }()
+	fn()
+	w.Close()
+	out, _ := io.ReadAll(r)
+	return string(out)
+}
+
+func TestStdio_OutputReachesTheEmbeddersStreams(t *testing.T) {
+	stdout, stderr := &recordingStream{}, &recordingStream{}
+	host := hostOutput(t, func() {
+		inst := newStdioInstance(t, &runtime.Config{Stdout: stdout, Stderr: stderr})
+		got := runIn(t, inst, `
+const fs = require('fs');
+console.log('console');
+process.stdout.write('stream\n');
+fs.writeSync(1, 'writeSync\n');
+fs.writevSync(1, [Buffer.from('writev'), Buffer.from('Sync\n')]);
+console.error('console');
+process.stderr.write('stream\n');
+fs.writeSync(2, 'writeSync\n');
+fs.write(1, 'write\n', () => fs.writev(1, [Buffer.from('writev\n')], () => done({
+  isTTY: [process.stdin.isTTY, process.stdout.isTTY, process.stderr.isTTY],
+  isatty: [0, 1, 2].map(require('tty').isatty),
+})));
+`)
+		no := []any{false, false, false}
+		wantJSON(t, got, map[string]any{"isTTY": no, "isatty": no})
+	})
+	if want := "console\nstream\nwriteSync\nwritevSync\nwrite\nwritev\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	if want := "console\nstream\nwriteSync\n"; stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+	if host != "" {
+		t.Errorf("the host's streams got %q", host)
+	}
+}
+
+func TestStdio_UnsetStreamsAreClosed(t *testing.T) {
+	host := hostOutput(t, func() {
+		inst := newStdioInstance(t, &runtime.Config{ProcessSpawner: runtime.NewRealProcessSpawner()})
+		got := runIn(t, inst, `
+const fs = require('fs');
+const events = [];
+const info = (e) => e && [e.code, e.syscall, e.message];
+const thrown = (fn) => { try { fn(); return null; } catch (e) { return info(e); } };
+console.log('dropped');
+console.error('dropped');
+process.emitWarning('dropped');
+const sync = [
+  thrown(() => fs.writeSync(1, 'x')), thrown(() => fs.writevSync(2, [Buffer.from('x')])),
+  thrown(() => fs.readSync(0, Buffer.alloc(1))), thrown(() => fs.readSync(0, Buffer.alloc(1), 0, 1, 0)),
+];
+const spawned = thrown(() => { throw require('child_process').spawnSync('true', { stdio: 'inherit' }).error; });
+process.stdout.on('error', (e) => events.push(['error', ...info(e)]));
+const returned = process.stdout.write('x', (e) => events.push(['callback', e.code]));
+process.stdin.on('error', (e) => {
+  fs.write(1, 'x', (w) => fs.read(0, Buffer.alloc(1), 0, 1, null, (r) => done({
+    sync, spawned: spawned[0], returned, events, stdin: info(e), async: [info(w), info(r)],
+  })));
+});
+process.stdin.resume();
+`)
+		write := []any{"EPERM", "write", "EPERM: operation not permitted, write"}
+		read := []any{"EPERM", "read", "EPERM: operation not permitted, read"}
+		wantJSON(t, got, map[string]any{
+			"sync":     []any{write, write, read, read},
+			"spawned":  "EPERM",
+			"returned": false,
+			"events":   []any{[]any{"callback", "EPERM"}, []any{"error", "EPERM", "write", "write EPERM"}},
+			"stdin":    []any{"EPERM", "read", "read EPERM"},
+			"async":    []any{write, read},
+		})
+	})
+	if host != "" {
+		t.Errorf("the host's streams got %q", host)
+	}
+}
+
+// As in Node, a failed write nothing listens for is an uncaught exception.
+func TestStdio_UnhandledWriteErrorIsUncaught(t *testing.T) {
+	inst := newStdioInstance(t, &runtime.Config{Stdout: &recordingStream{err: errors.New("no errno")}})
+	_, err := inst.Runtime.Run(`process.stdout.write('x')`, "test.js")
+	var uncaught *runtime.UncaughtError
+	if !errors.As(err, &uncaught) || !strings.Contains(err.Error(), "write EIO") {
+		t.Errorf("Run returned %v, want an uncaught write EIO", err)
+	}
+}
+
+func TestStdio_StdinReads(t *testing.T) {
+	for name, test := range map[string]struct{ script, want string }{
+		"events":   {`let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => done({ s }));`, "in\x00put"},
+		"iterator": {`(async () => { let s = ''; for await (const d of process.stdin) s += d; done({ s }); })();`, "in\x00put"},
+		"readSync": {`const b = Buffer.alloc(9), fs = require('fs'); let n = fs.readSync(0, b); n += fs.readSync(0, b, n); done({ s: b.toString('latin1', 0, n) });`, "in\x00put"},
+		"position": {`const b = Buffer.alloc(3); require('fs').readSync(0, b, 0, 3, 3); done({ s: String(b) });`, "put"},
+		"read":     {`const b = Buffer.alloc(9); require('fs').read(0, b, 0, 9, null, (e, n) => done({ s: b.toString('latin1', 0, n) }));`, "in\x00put"},
+		"readv":    {`const a = Buffer.alloc(2), b = Buffer.alloc(4); require('fs').readvSync(0, [a, b]); done({ s: a + String(b) });`, "in\x00put"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inst := newStdioInstance(t, &runtime.Config{Stdin: strings.NewReader("in\x00put")})
+			wantJSON(t, runIn(t, inst, test.script), map[string]any{"s": test.want})
+		})
+	}
+}
+
+// As in Node, stdin keeps the program running only while it's reading: not when a script just
+// looks at it, pauses it, unrefs it or destroys it. What arrives while it's paused isn't lost.
+func TestStdio_WaitingStdinDoesNotHoldTheProgram(t *testing.T) {
+	for name, script := range map[string]string{
+		"touched":   `process.stdin.isTTY;`,
+		"paused":    `process.stdin.on('data', () => {}); setTimeout(() => process.stdin.pause(), 20);`,
+		"unref":     `process.stdin.on('data', () => {}); process.stdin.unref();`,
+		"destroyed": `process.stdin.on('data', () => {}); setTimeout(() => process.stdin.destroy(), 20);`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, w := io.Pipe()
+			defer w.Close()
+			inst := newStdioInstance(t, &runtime.Config{Stdin: r})
+			if _, err := inst.Runtime.Run(script, "test.js"); err != nil || inst.Runtime.IsKilled() {
+				t.Fatalf("err %v, killed %v", err, inst.Runtime.IsKilled())
+			}
+		})
+	}
+
+	r, w := io.Pipe()
+	inst := newStdioInstance(t, &runtime.Config{Stdin: r})
+	feed, err := inst.Runtime.Isolate().NewFunctionTemplate(func(*v8.FunctionCallbackInfo) *v8.Value {
+		go func() { io.WriteString(w, "late"); w.Close() }()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn, err := feed.GetFunction(inst.Runtime.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Runtime.SetGlobal("feed", fn); err != nil {
+		t.Fatal(err)
+	}
+	got := runIn(t, inst, `
+let s = '';
+process.stdin.on('data', (d) => { s += d; }).on('end', () => done({ s }));
+setTimeout(() => { process.stdin.pause(); feed(); }, 20);
+setTimeout(() => process.stdin.resume(), 60);
+`)
+	wantJSON(t, got, map[string]any{"s": "late"})
+}
+
+// A child inherits a stream that is a file. One without a descriptor can't be passed on, and
+// the host's isn't used in its place.
+func TestStdio_ChildInheritsOnlyFiles(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := hostOutput(t, func() {
+		inst := newStdioInstance(t, &runtime.Config{
+			ProcessSpawner: runtime.NewRealProcessSpawner(), Stdout: w, Stderr: &recordingStream{},
+		})
+		got := runIn(t, inst, `
+const run = (stdio) => { const { status, error } = require('child_process').spawnSync('echo', ['hi'], { stdio }); return error ? error.code : status; };
+done({ file: run(['ignore', 'inherit', 'ignore']), writer: run(['ignore', 'ignore', 'inherit']) });
+`)
+		wantJSON(t, got, map[string]any{"file": 0.0, "writer": "EBADF"})
+	})
+	w.Close()
+	if out, _ := io.ReadAll(r); string(out) != "hi\n" {
+		t.Errorf("the child wrote %q", out)
+	}
+	if host != "" {
+		t.Errorf("the host's streams got %q", host)
+	}
+}
+
+// A console with a writer of its own uses it rather than Config.Stdout, until it's removed.
+func TestStdio_ConsoleWriterTakesPrecedence(t *testing.T) {
+	stdout, writer := &recordingStream{}, runtime.NewBufferedWriter()
+	inst := newStdioInstance(t, &runtime.Config{Stdout: stdout})
+	mod, _ := inst.Runtime.GetModule("console")
+	for _, w := range []runtime.Writer{writer, nil} {
+		mod.(*console.Console).SetWriter(w)
+		if _, err := inst.Runtime.Run(`console.log('one')`, "test.js"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(writer.LogMessages) != 1 || stdout.String() != "one\n" {
+		t.Errorf("writer got %q, stdout got %q", writer.LogMessages, stdout)
+	}
+}

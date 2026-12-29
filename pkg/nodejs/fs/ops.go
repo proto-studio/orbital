@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"io"
 	"io/fs"
-	"os"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -527,8 +526,19 @@ func (f *FS) closeOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *
 	}, fd, nil
 }
 
+// stdWriter is the runtime's stream behind descriptor 1 or 2, or nil for any other.
+func (f *FS) stdWriter(fd int) io.Writer {
+	switch fd {
+	case 1:
+		return f.rt.Stdout()
+	case 2:
+		return f.rt.Stderr()
+	}
+	return nil
+}
+
 // writeOp backs write(fd, base64Data, position) and gives the bytes written. Descriptors 1
-// and 2 are the process's own stdout and stderr, as process.stdout uses.
+// and 2 are the runtime's stdout and stderr, as process.stdout uses.
 func (f *FS) writeOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *v8.Value) {
 	fd := fdAt(args)
 	data, err := decodeData(argAt(args, 1))
@@ -541,7 +551,7 @@ func (f *FS) writeOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *
 		var err error
 		if file, ok := f.fileForFD(fd); ok {
 			n, err = atPosition(file, position, func() (int, error) { return file.Write(data) })
-		} else if std := map[int]*os.File{1: os.Stdout, 2: os.Stderr}[fd]; std != nil {
+		} else if std := f.stdWriter(fd); std != nil {
 			n, err = std.Write(data)
 		} else {
 			err = syscall.EBADF
@@ -553,6 +563,31 @@ func (f *FS) writeOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *
 	}, fd, nil
 }
 
+// readFD reads once from a descriptor into buf. Descriptor 0 is the runtime's stdin, which can
+// only be read at a position if it can seek, as a file given as stdin can and a pipe can't.
+func (f *FS) readFD(fd int, buf []byte, position int64) (int, error) {
+	if file, ok := f.fileForFD(fd); ok {
+		return atPosition(file, position, func() (int, error) { return file.Read(buf) })
+	}
+	if fd != 0 {
+		return 0, syscall.EBADF
+	}
+	if len(buf) == 0 {
+		return 0, nil
+	}
+	stdin := f.rt.Stdin()
+	// A Reader may return no bytes and no error, which isn't the end of the input.
+	read := func() (int, error) { return io.ReadAtLeast(stdin, buf, 1) }
+	if position < 0 {
+		return read()
+	}
+	seeker, ok := stdin.(io.Seeker)
+	if !ok {
+		return 0, syscall.ESPIPE
+	}
+	return atPosition(seeker, position, read)
+}
+
 // readOp backs read(fd, length, position) and gives the bytes read as base64, empty at the
 // end of the file.
 func (f *FS) readOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *v8.Value) {
@@ -560,12 +595,8 @@ func (f *FS) readOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *v
 	length := intAt(args, 1)
 	position := intAt(args, 2)
 	return func() opResult {
-		file, ok := f.fileForFD(fd)
-		if !ok {
-			return failed(syscall.EBADF, "read", "")
-		}
 		buf := make([]byte, length)
-		n, err := atPosition(file, position, func() (int, error) { return file.Read(buf) })
+		n, err := f.readFD(fd, buf, position)
 		if err != nil && err != io.EOF && n == 0 {
 			return failed(err, "read", "")
 		}
@@ -639,12 +670,12 @@ func (f *FS) writevOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, 
 		if len(all) == 0 {
 			return opResult{value: func(ctx *v8.Context) *v8.Value { return ctx.NewInteger(0) }}
 		}
-		// Descriptors 1 and 2 are the process's own stdout and stderr, as for write.
+		// Descriptors 1 and 2 are the runtime's stdout and stderr, as for write.
 		var n int
 		var err error
 		if file, ok := f.fileForFD(fd); ok {
 			n, err = atPosition(file, position, func() (int, error) { return file.Write(all) })
-		} else if std := map[int]*os.File{1: os.Stdout, 2: os.Stderr}[fd]; std != nil {
+		} else if std := f.stdWriter(fd); std != nil {
 			n, err = std.Write(all)
 		} else {
 			err = syscall.EBADF
@@ -670,12 +701,8 @@ func (f *FS) readvOp(ctx *v8.Context, args []*v8.Value) (func() opResult, int, *
 	}
 	position := intAt(args, 2)
 	return func() opResult {
-		file, ok := f.fileForFD(fd)
-		if !ok {
-			return failed(syscall.EBADF, "read", "")
-		}
 		buf := make([]byte, total)
-		n, err := atPosition(file, position, func() (int, error) { return file.Read(buf) })
+		n, err := f.readFD(fd, buf, position)
 		if err != nil && err != io.EOF && n == 0 {
 			return failed(err, "read", "")
 		}

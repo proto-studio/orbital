@@ -98,6 +98,7 @@ func main() {
 	}
 
 	cfg := runtime.DefaultConfig()
+	cfg.Stdout, cfg.Stderr = os.Stdout, os.Stderr
 	cfg.ProcessSpawner = spawner
 	inst, err := nodejs.New(cfg)
 	if err != nil {

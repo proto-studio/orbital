@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -42,11 +43,20 @@ func openHandles(cfg *runtime.Config) *runtime.Config {
 	return cfg
 }
 
-// hostAccess gives a fixture the host's files, network, processes, environment and system
+// hostAccess gives a fixture the host's standard streams, files, network, processes, environment and system
 // details where its config doesn't set them, as the orbital CLI does. The fixtures exercise
 // the modules, not the closed defaults, which closed_defaults_test.go tests with runtimes
 // it builds itself.
 func hostAccess(cfg *runtime.Config) *runtime.Config {
+	if cfg.Stdin == nil {
+		cfg.Stdin = os.Stdin
+	}
+	if cfg.Stdout == nil {
+		cfg.Stdout = os.Stdout
+	}
+	if cfg.Stderr == nil {
+		cfg.Stderr = os.Stderr
+	}
 	if cfg.Filesystem == nil {
 		cfg.Filesystem = runtime.NewLocalFilesystem("")
 	}

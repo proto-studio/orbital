@@ -254,17 +254,19 @@ type spawnOptions struct {
 }
 
 // fileForFD finds the file a descriptor number in the stdio option refers to. 0-2 are this
-// process's own stdio. Others are from fs.openSync, whose numbers do not name real
-// descriptors, so script can only hand a child files its filesystem let it open. The second
-// result says the caller owns the file and must close it.
+// runtime's own stdio, as the embedder set it. Others are from fs.openSync, whose numbers do
+// not name real descriptors, so script can only hand a child files its filesystem let it
+// open. The second result says the caller owns the file and must close it.
 func (c *ChildProcess) fileForFD(fd int) (*os.File, bool, error) {
-	switch fd {
-	case 0:
-		return os.Stdin, false, nil
-	case 1:
-		return os.Stdout, false, nil
-	case 2:
-		return os.Stderr, false, nil
+	if stream := c.rt.StdioStream(fd); stream != nil {
+		if file, ok := stream.(*os.File); ok {
+			return file, false, nil
+		}
+		if _, closed := stream.(runtime.ClosedStream); closed {
+			return nil, false, syscall.EPERM
+		}
+		// The embedder's stream has no descriptor to pass on.
+		return nil, false, syscall.EBADF
 	}
 	if mod, ok := c.rt.GetModule("fs"); ok {
 		if table, ok := mod.(interface {

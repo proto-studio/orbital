@@ -639,7 +639,7 @@ func (f *FS) FileForFD(fd int) (runtime.File, bool) {
 // atPosition runs op with the file at position, then puts the offset back, because a read or
 // write at a position leaves the current offset alone. A negative position means the current
 // offset.
-func atPosition(file runtime.File, position int64, op func() (int, error)) (int, error) {
+func atPosition(file io.Seeker, position int64, op func() (int, error)) (int, error) {
 	if position < 0 {
 		return op()
 	}

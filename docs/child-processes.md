@@ -25,6 +25,12 @@ With `Shell` set, `command` is a command line for `/bin/sh -c`, not a program na
 or `process.env` when there is none, as in Node. A nil `Env` from Go code means the host
 process's environment.
 
+A child that inherits descriptors 0 to 2 (`stdio: 'inherit'`) gets `Config.Stdin`, `Stdout`
+and `Stderr`, never the host's own streams. Only an `*os.File` can be handed to a process: a
+stream that isn't set fails the spawn with `EPERM`, and any other `io.Reader` or `io.Writer`
+with `EBADF`. To capture what such children print, set the stream to the write end of an
+`os.Pipe`.
+
 The interface also has `Exec` and `ExecFile`, which run a command to completion and return
 its output. Orbital's own modules don't call them, but other Go code may, so a spawner
 should handle them as carefully as `Spawn`. `Exec` receives a whole command line for the

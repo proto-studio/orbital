@@ -472,8 +472,9 @@ func nodeOptionArgs() []string {
 
 func createRuntime() (*runtime.Runtime, error) {
 	cfg := runtime.DefaultConfig()
-	// Scripts reach the host's files, environment, system details, DNS and processes, as
+	// Scripts reach the host's standard streams, files, environment, system details, DNS and processes, as
 	// in Node. The library defaults refuse all of them. Sockets and HTTP are set below.
+	cfg.Stdin, cfg.Stdout, cfg.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cfg.Filesystem = runtime.NewLocalFilesystem("")
 	cfg.SystemInfo = runtime.NewRealSystemInfo()
 	cfg.Environment = runtime.NewRealEnvironment()

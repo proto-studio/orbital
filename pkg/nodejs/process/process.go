@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -238,28 +239,22 @@ func (p *Process) Register(rt *goruntime.Runtime) error {
 		return err
 	}
 
-	// process.stdout / process.stderr as real writable streams backed by the
-	// OS file descriptors. Many npm packages write via process.stdout.write and
+	// process.stdout / process.stderr as writable streams over the runtime's
+	// stdout and stderr. Many npm packages write via process.stdout.write and
 	// Node's own console is built on these, so they must be present.
-	stdoutObj, err := p.buildWriteStream(ctx, iso, os.Stdout, 1)
+	// defineStdin adds process.stdin below.
+	stdoutObj, err := p.buildWriteStream(ctx, iso, rt.Stdout(), 1)
 	if err != nil {
 		return err
 	}
 	if err := processObj.Set("stdout", stdoutObj); err != nil {
 		return err
 	}
-	stderrObj, err := p.buildWriteStream(ctx, iso, os.Stderr, 2)
+	stderrObj, err := p.buildWriteStream(ctx, iso, rt.Stderr(), 2)
 	if err != nil {
 		return err
 	}
 	if err := processObj.Set("stderr", stderrObj); err != nil {
-		return err
-	}
-	stdinObj, err := p.buildReadStream(ctx, iso, os.Stdin, 0)
-	if err != nil {
-		return err
-	}
-	if err := processObj.Set("stdin", stdinObj); err != nil {
 		return err
 	}
 
@@ -445,6 +440,25 @@ func (p *Process) Register(rt *goruntime.Runtime) error {
 			}
 			return out;
 		}
+		// Reports a failed write as Node's stdout and stderr do: to the write's callback, and
+		// then as an 'error' event, which is an uncaught exception if nothing listens. The
+		// stream stays open, and the next write is tried too.
+		function failWrite(s, failure, cb) {
+			var err = new Error('write ' + failure[1]);
+			err.errno = failure[0];
+			err.code = failure[1];
+			err.syscall = 'write';
+			// Without the timers module there is no nextTick.
+			var later = typeof process.nextTick === 'function' ? process.nextTick : function (fn) { fn(); };
+			later(function () {
+				later(function () {
+					if (typeof s.emit !== 'function') return;
+					s.emit('error', err);
+					s.emit('close');
+				});
+				if (typeof cb === 'function') cb(err);
+			});
+		}
 		function wrapWrite(s) {
 			var writeBase64 = s.write;
 			s.write = function (chunk, encoding, cb) {
@@ -467,7 +481,11 @@ func (p *Process) Register(rt *goruntime.Runtime) error {
 					err.code = chunk === null ? 'ERR_STREAM_NULL_VALUES' : 'ERR_INVALID_ARG_TYPE';
 					throw err;
 				}
-				writeBase64(hasBuffer ? bytes.toString('base64') : base64Of(bytes));
+				var failure = writeBase64(hasBuffer ? bytes.toString('base64') : base64Of(bytes));
+				if (failure) {
+					failWrite(s, failure, cb);
+					return false;
+				}
 				if (typeof cb === 'function') process.nextTick(cb);
 				return true;
 			};
@@ -529,18 +547,11 @@ func (p *Process) Register(rt *goruntime.Runtime) error {
 				if (typeof s.moveCursor !== 'function') s.moveCursor = function () { return true; };
 			}
 		});
-		var stdin = process.stdin;
-		if (stdin) {
-			mixEmitter(stdin);
-			stdin.readable = true;
-			stdin.writable = false;
-			if (typeof stdin.resume !== 'function') stdin.resume = function () { return this; };
-			if (typeof stdin.pause !== 'function') stdin.pause = function () { return this; };
-			if (typeof stdin.setEncoding !== 'function') stdin.setEncoding = function () { return this; };
-			if (typeof stdin.read !== 'function') stdin.read = function () { return null; };
-		}
 	})();`, "process_events.js")
 	if err != nil {
+		return err
+	}
+	if err := p.defineStdin(rt); err != nil {
 		return err
 	}
 	if rt.NoWarnings() {
@@ -663,9 +674,16 @@ const processWarningJS = `(function () {
 
 	var traceHintShown = false;
 
+	function ignore() {}
+
+	// As in Node, a warning that can't be written is dropped, not an error of the program's.
 	function write(message) {
-		if (process.stderr && typeof process.stderr.write === 'function') {
-			process.stderr.write(message + '\n');
+		var stderr = process.stderr;
+		if (stderr && typeof stderr.write === 'function') {
+			if (stderr.listeners('error').indexOf(ignore) < 0) stderr.once('error', ignore);
+			stderr.write(message + '\n', function (err) {
+				if (!err) stderr.removeListener('error', ignore);
+			});
 		} else if (typeof console !== 'undefined' && typeof console.error === 'function') {
 			console.error(message);
 		}
@@ -697,15 +715,15 @@ const processWarningJS = `(function () {
 	if (!process.noProcessWarnings) process.on('warning', onWarning);
 })();`
 
-// buildWriteStream builds a minimal writable stream object bound to an OS file.
+// buildWriteStream builds a minimal writable stream object bound to a writer.
 // The stream is enriched with EventEmitter + writable helpers in the bootstrap
 // JS above; here we provide the native write() plus fd/isTTY.
-func (p *Process) buildWriteStream(ctx *v8.Context, iso *v8.Isolate, f *os.File, fd int) (*v8.Value, error) {
+func (p *Process) buildWriteStream(ctx *v8.Context, iso *v8.Isolate, w io.Writer, fd int) (*v8.Value, error) {
 	obj, err := ctx.NewObject()
 	if err != nil {
 		return nil, err
 	}
-	writeFn, err := iso.NewFunctionTemplate(p.writeStreamFunc(f))
+	writeFn, err := iso.NewFunctionTemplate(p.writeStreamFunc(w))
 	if err != nil {
 		return nil, err
 	}
@@ -719,33 +737,16 @@ func (p *Process) buildWriteStream(ctx *v8.Context, iso *v8.Isolate, f *os.File,
 	if err := obj.Set("fd", ctx.NewInteger(int64(fd))); err != nil {
 		return nil, err
 	}
-	if err := obj.Set("isTTY", ctx.NewBoolean(isTerminal(f))); err != nil {
+	if err := obj.Set("isTTY", ctx.NewBoolean(goruntime.IsTerminal(w))); err != nil {
 		return nil, err
 	}
 	return obj, nil
 }
 
-// buildReadStream builds a minimal readable stream object bound to an OS file.
-// Full stdin reading is not wired to the event loop yet; this provides the
-// surface (fd/isTTY + JS-side resume/pause/read) so code that touches
-// process.stdin does not crash.
-func (p *Process) buildReadStream(ctx *v8.Context, iso *v8.Isolate, f *os.File, fd int) (*v8.Value, error) {
-	obj, err := ctx.NewObject()
-	if err != nil {
-		return nil, err
-	}
-	if err := obj.Set("fd", ctx.NewInteger(int64(fd))); err != nil {
-		return nil, err
-	}
-	if err := obj.Set("isTTY", ctx.NewBoolean(isTerminal(f))); err != nil {
-		return nil, err
-	}
-	return obj, nil
-}
-
-// writeStreamFunc returns a write(base64Data) implementation that writes the bytes to the
-// given OS file. The bootstrap JS above wraps it in Node's write(chunk[, encoding][, callback]).
-func (p *Process) writeStreamFunc(f *os.File) v8.FunctionCallback {
+// writeStreamFunc returns a write(base64Data) implementation that writes the bytes to w, and
+// returns an errnoResult if that fails. The bootstrap JS above wraps it in Node's
+// write(chunk[, encoding][, callback]).
+func (p *Process) writeStreamFunc(w io.Writer) v8.FunctionCallback {
 	return func(info *v8.FunctionCallbackInfo) *v8.Value {
 		args := info.Args()
 		if len(args) < 1 {
@@ -755,21 +756,27 @@ func (p *Process) writeStreamFunc(f *os.File) v8.FunctionCallback {
 		if err != nil {
 			return info.Context().Throw(err.Error())
 		}
-		_, _ = f.Write(data)
+		if _, err := w.Write(data); err != nil {
+			return errnoResult(info.Context(), err)
+		}
 		return nil
 	}
 }
 
-// isTerminal reports whether the file is attached to a character device (TTY).
-func isTerminal(f *os.File) bool {
-	if f == nil {
-		return false
+// errnoResult describes a failed read or write of a standard stream as [errno, code], with
+// the errno negative as libuv reports it. An error with no errno of its own is EIO.
+func errnoResult(ctx *v8.Context, err error) *v8.Value {
+	errno := syscall.EIO
+	errors.As(err, &errno)
+	code, ok := sysconst.ErrnoName(errno)
+	if !ok {
+		code = "UNKNOWN"
 	}
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	result, _ := ctx.NewArray(2)
+	result.SetIndex(0, ctx.NewInteger(-int64(errno)))
+	codeVal, _ := ctx.NewString(code)
+	result.SetIndex(1, codeVal)
+	return result
 }
 
 func (p *Process) createArgv(ctx *v8.Context) (*v8.Value, error) {

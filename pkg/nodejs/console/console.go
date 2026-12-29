@@ -22,8 +22,13 @@ var consoleInspectJS string
 
 // Console provides console logging functionality.
 type Console struct {
-	writer     runtime.Writer
-	formatter  runtime.Formatter
+	// writer and formatter are the ones the embedder gave, or nil to use the runtime's
+	// standard streams, set during Register.
+	writer       runtime.Writer
+	formatter    runtime.Formatter
+	stdWriter    runtime.Writer
+	stdFormatter runtime.Formatter
+
 	timers     map[string]time.Time
 	counts     map[string]int
 	groupDepth int
@@ -49,53 +54,55 @@ type Console struct {
 	ctx *v8.Context
 }
 
-// New creates a new Console module with default settings.
-// Colors are auto-detected based on terminal capabilities.
+// New creates a new Console module that writes to the runtime's Config.Stdout and
+// Config.Stderr, in color if Stdout is a terminal.
 func New() *Console {
-	return &Console{
-		writer:    runtime.DefaultWriter(),
-		formatter: runtime.AutoColorFormatter(),
-		timers:    make(map[string]time.Time),
-		counts:    make(map[string]int),
-	}
+	return NewWithWriterAndFormatter(nil, nil)
 }
 
 // NewWithWriter creates a Console with a custom writer.
 func NewWithWriter(w runtime.Writer) *Console {
-	return &Console{
-		writer:    w,
-		formatter: runtime.AutoColorFormatter(),
-		timers:    make(map[string]time.Time),
-		counts:    make(map[string]int),
-	}
+	return NewWithWriterAndFormatter(w, nil)
 }
 
-// NewWithWriterAndFormatter creates a Console with custom writer and formatter.
+// NewWithWriterAndFormatter creates a Console with custom writer and formatter. A nil one is
+// the default New uses.
 func NewWithWriterAndFormatter(w runtime.Writer, f runtime.Formatter) *Console {
 	return &Console{
 		writer:    w,
 		formatter: f,
 		timers:    make(map[string]time.Time),
 		counts:    make(map[string]int),
+
+		// Until Register gives them the runtime's streams.
+		stdWriter:    runtime.NewNoOpWriter(),
+		stdFormatter: runtime.NewPlainFormatter(),
 	}
 }
 
 // Writer returns the current writer.
 func (c *Console) Writer() runtime.Writer {
+	if c.writer == nil {
+		return c.stdWriter
+	}
 	return c.writer
 }
 
 // Formatter returns the current formatter.
 func (c *Console) Formatter() runtime.Formatter {
+	if c.formatter == nil {
+		return c.stdFormatter
+	}
 	return c.formatter
 }
 
-// SetWriter sets the console writer.
+// SetWriter sets the console writer. nil goes back to the runtime's Config.Stdout and
+// Config.Stderr.
 func (c *Console) SetWriter(w runtime.Writer) {
 	c.writer = w
 }
 
-// SetFormatter sets the console formatter.
+// SetFormatter sets the console formatter. nil goes back to the default.
 func (c *Console) SetFormatter(f runtime.Formatter) {
 	c.formatter = f
 }
@@ -124,6 +131,9 @@ func (c *Console) Register(rt *runtime.Runtime) error {
 	if err := c.installErrorClass(rt); err != nil {
 		return err
 	}
+
+	c.stdWriter = runtime.NewStandardWriter(rt.Stdout(), rt.Stderr())
+	c.stdFormatter = runtime.NewColorFormatter(runtime.IsTerminal(rt.Stdout()))
 
 	iso := rt.Isolate()
 	ctx := rt.Context()
@@ -488,7 +498,7 @@ func (c *Console) out() runtime.Writer {
 	if c.thrown != nil {
 		return discard{}
 	}
-	return c.writer
+	return c.Writer()
 }
 
 // discard writes nothing.
@@ -722,19 +732,19 @@ func (c *Console) specFloat(v *v8.Value) string {
 // formatValue formats a v8.Value with type-based coloring.
 func (c *Console) formatValue(v *v8.Value) string {
 	if v == nil {
-		return c.formatter.FormatValue("undefined", runtime.TypeUndefined)
+		return c.Formatter().FormatValue("undefined", runtime.TypeUndefined)
 	}
 	if v.IsUndefined() {
-		return c.formatter.FormatValue("undefined", runtime.TypeUndefined)
+		return c.Formatter().FormatValue("undefined", runtime.TypeUndefined)
 	}
 	if v.IsNull() {
-		return c.formatter.FormatValue("null", runtime.TypeNull)
+		return c.Formatter().FormatValue("null", runtime.TypeNull)
 	}
 	if v.IsBoolean() {
-		return c.formatter.FormatValue(v.String(), runtime.TypeBoolean)
+		return c.Formatter().FormatValue(v.String(), runtime.TypeBoolean)
 	}
 	if v.IsNumber() {
-		return c.formatter.FormatValue(number(v), runtime.TypeNumber)
+		return c.Formatter().FormatValue(number(v), runtime.TypeNumber)
 	}
 	if v.IsString() {
 		// For runtime.log, strings are printed without quotes and without color
@@ -749,7 +759,7 @@ func (c *Console) formatValue(v *v8.Value) string {
 		v = target
 	}
 	if v.IsFunction() {
-		return c.formatter.FormatValue("[Function]", runtime.TypeFunction)
+		return c.Formatter().FormatValue("[Function]", runtime.TypeFunction)
 	}
 	if v.IsArray() {
 		return c.fresh(func() string { return c.formatArray(v) })
@@ -786,24 +796,24 @@ func (c *Console) fresh(format func() string) string {
 // and arrays and objects are formatted one level deeper.
 func (c *Console) formatValueQuotedWithDepth(v *v8.Value, depth int) string {
 	if v == nil {
-		return c.formatter.FormatValue("undefined", runtime.TypeUndefined)
+		return c.Formatter().FormatValue("undefined", runtime.TypeUndefined)
 	}
 	if v.IsUndefined() {
-		return c.formatter.FormatValue("undefined", runtime.TypeUndefined)
+		return c.Formatter().FormatValue("undefined", runtime.TypeUndefined)
 	}
 	if v.IsNull() {
-		return c.formatter.FormatValue("null", runtime.TypeNull)
+		return c.Formatter().FormatValue("null", runtime.TypeNull)
 	}
 	if v.IsBoolean() {
-		return c.formatter.FormatValue(v.String(), runtime.TypeBoolean)
+		return c.Formatter().FormatValue(v.String(), runtime.TypeBoolean)
 	}
 	if v.IsNumber() {
-		return c.formatter.FormatValue(number(v), runtime.TypeNumber)
+		return c.Formatter().FormatValue(number(v), runtime.TypeNumber)
 	}
 	if v.IsString() {
 		// In arrays/objects, strings are quoted and colored
 		quoted := c.quoted(v, c.level(depth-1))
-		return c.formatter.FormatValue(quoted, runtime.TypeString)
+		return c.Formatter().FormatValue(quoted, runtime.TypeString)
 	}
 	if target, revoked := proxyTarget(v); revoked {
 		return revokedProxy
@@ -813,7 +823,7 @@ func (c *Console) formatValueQuotedWithDepth(v *v8.Value, depth int) string {
 		v = target
 	}
 	if v.IsFunction() {
-		return c.formatter.FormatValue("[Function]", runtime.TypeFunction)
+		return c.Formatter().FormatValue("[Function]", runtime.TypeFunction)
 	}
 	if v.IsArray() {
 		return c.formatArrayWithDepth(v, depth-1)
@@ -864,10 +874,10 @@ func (c *Console) primitive(v *v8.Value) string {
 // formatOther formats a BigInt or a symbol, the primitives the cases above don't cover.
 func (c *Console) formatOther(v *v8.Value) string {
 	if t, _ := c.inspectCall("type", v); t == "symbol" {
-		return c.formatter.FormatValue(c.primitive(v), runtime.TypeSymbol)
+		return c.Formatter().FormatValue(c.primitive(v), runtime.TypeSymbol)
 	}
 	// A BigInt is colored as a number.
-	return c.formatter.FormatValue(c.primitive(v), runtime.TypeNumber)
+	return c.Formatter().FormatValue(c.primitive(v), runtime.TypeNumber)
 }
 
 // topDepth is the depth a top-level value is formatted at. Depth counts down as values nest,
@@ -931,7 +941,7 @@ func (c *Console) formatArrayWithDepth(v *v8.Value, depth int) string {
 		elem, err := v.GetIndex(i)
 		if err != nil || elem == nil {
 			numbers = false
-			parts = append(parts, c.formatter.FormatValue("undefined", runtime.TypeUndefined))
+			parts = append(parts, c.Formatter().FormatValue("undefined", runtime.TypeUndefined))
 		} else {
 			numbers = numbers && elem.IsNumber()
 			parts = append(parts, c.formatValueQuotedWithDepth(elem, depth))
@@ -1028,7 +1038,7 @@ func (c *Console) formatScalar(v, scalar *v8.Value, depth int) string {
 	if date, err := scalar.Get("date"); err == nil && date != nil && date.Boolean() {
 		kind = runtime.TypeDate
 	}
-	text := c.formatter.FormatValue(textVal.String(), kind)
+	text := c.Formatter().FormatValue(textVal.String(), kind)
 	// Past the depth limit, a RegExp leaves its properties out.
 	names := c.propertyNames(v)
 	if len(names) == 0 || depth <= 0 {
@@ -1381,7 +1391,7 @@ func (c *Console) assertFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 
 // clearFunc implements runtime.clear.
 func (c *Console) clearFunc(info *v8.FunctionCallbackInfo) *v8.Value {
-	c.writer.Clear()
+	c.Writer().Clear()
 	return nil
 }
 
@@ -1393,7 +1403,7 @@ func (c *Console) countFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 	}
 
 	c.counts[label]++
-	c.out().Log(fmt.Sprintf("%s: %s", label, c.formatter.FormatValue(c.counts[label], runtime.TypeNumber)))
+	c.out().Log(fmt.Sprintf("%s: %s", label, c.Formatter().FormatValue(c.counts[label], runtime.TypeNumber)))
 	return nil
 }
 
@@ -1443,7 +1453,7 @@ func (c *Console) timeEndFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 
 	elapsed := time.Since(start)
 	delete(c.timers, label)
-	c.out().Log(fmt.Sprintf("%s: %sms", label, c.formatter.FormatValue(elapsed.Milliseconds(), runtime.TypeNumber)))
+	c.out().Log(fmt.Sprintf("%s: %sms", label, c.Formatter().FormatValue(elapsed.Milliseconds(), runtime.TypeNumber)))
 	return nil
 }
 
@@ -1462,7 +1472,7 @@ func (c *Console) timeLogFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 	}
 
 	elapsed := time.Since(start)
-	parts := []string{fmt.Sprintf("%s: %sms", label, c.formatter.FormatValue(elapsed.Milliseconds(), runtime.TypeNumber))}
+	parts := []string{fmt.Sprintf("%s: %sms", label, c.Formatter().FormatValue(elapsed.Milliseconds(), runtime.TypeNumber))}
 	for i := 1; i < len(args); i++ {
 		parts = append(parts, c.formatValue(args[i]))
 	}
@@ -1512,7 +1522,7 @@ func (c *Console) tableFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 		for i := 0; i < length; i++ {
 			elem, err := data.GetIndex(i)
 			if err != nil || elem == nil {
-				values[i] = c.formatter.FormatValue("undefined", runtime.TypeUndefined)
+				values[i] = c.Formatter().FormatValue("undefined", runtime.TypeUndefined)
 			} else {
 				values[i] = c.formatValueQuoted(elem)
 			}
@@ -1533,7 +1543,7 @@ func (c *Console) tableFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 		c.out().Log(fmt.Sprintf("%s├─%s─┼─%s─┤", indent, strings.Repeat("─", maxIdxWidth), strings.Repeat("─", maxValWidth)))
 
 		for i, val := range values {
-			idxStr := c.formatter.FormatValue(i, runtime.TypeNumber)
+			idxStr := c.Formatter().FormatValue(i, runtime.TypeNumber)
 			plainIdx := stripAnsi(idxStr)
 			plainVal := stripAnsi(val)
 			// Pad based on plain text width
