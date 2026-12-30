@@ -15,8 +15,9 @@ import (
 // make Values in it: like the rest of an isolate's state, they're not for concurrent use.
 
 // releaseScope collects the Values made while it's the innermost scope of its isolate. A kept
-// scope stands for a Go callback that JavaScript called, whose Values may be kept past the call
-// (a function given to a timer, say): they aren't released when it closes, but get a finalizer.
+// scope stands for a Go callback that JavaScript called, or an event-loop task, whose Values
+// may be kept past it (a function given to a timer, say): they aren't released when it closes,
+// but get a finalizer.
 type releaseScope struct {
 	keep bool
 	made []*Value
@@ -67,9 +68,10 @@ func openScope(ptr unsafe.Pointer, keep bool) func() []*Value {
 	}
 }
 
-// keepValues runs f, a Go callback JavaScript called, with Values made in the isolate ptr kept
-// out of any scope already open there. Those Values, its arguments among them, are made anew
-// for each call, so each gets a finalizer that frees its handle once nothing keeps it.
+// keepValues runs f, a Go callback JavaScript called or an event-loop task, with Values made in
+// the isolate ptr kept out of any scope already open there. Those Values, a callback's arguments
+// among them, are made anew for each call, so each gets a finalizer that frees its handle once
+// nothing keeps it.
 func keepValues(ptr unsafe.Pointer, f func()) {
 	if ptr == nil {
 		f()
@@ -84,6 +86,15 @@ func keepValues(ptr unsafe.Pointer, f func()) {
 		}
 	}()
 	f()
+}
+
+// RunTask runs f, a task JavaScript didn't call, such as an event loop's, on the isolate's own
+// thread. The Values f makes may be kept past it, and each is freed some time after nothing
+// keeps it. Go's garbage collector decides when, and can't see how much memory V8 holds for
+// one, so release a large Value explicitly once it's no longer needed.
+func (i *Isolate) RunTask(f func()) {
+	i.freeUnused()
+	keepValues(i.ptr, f)
 }
 
 // releaseLater hands v's handle to its isolate to free on its own thread, as v's finalizer.

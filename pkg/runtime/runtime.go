@@ -375,6 +375,7 @@ func New(cfg *Config) (*Runtime, error) {
 
 	// Create event loop with execution context
 	eventLoop := NewEventLoopWithContext(execController.Context())
+	eventLoop.setTaskRunner(iso.RunTask)
 
 	rt := &Runtime{
 		isolate:         iso,
