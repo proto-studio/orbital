@@ -28,18 +28,47 @@ import (
 	"weak"
 )
 
-var (
-	initOnce sync.Once
-	initErr  error
-)
+// startup is how V8 starts, which is once per process.
+var startup struct {
+	sync.Mutex
+	started               bool
+	allowUnstoppableLoops bool
+}
+
+// ErrAlreadyInitialized reports a setting made too late: V8 reads it only as it starts.
+var ErrAlreadyInitialized = errors.New("V8 has already started")
+
+// AllowUnstoppableLoops lets V8 use an optimization that can leave a loop with no way to
+// stop it. TerminateExecution, and so Runtime.Kill, timeouts and memory limits, may then
+// have no effect on a script that is in one, which can hold its thread or use up the
+// process's memory. Call it only in a process that runs nothing but trusted code.
+//
+// It applies to every isolate in the process, and must come before V8 starts, which the
+// first isolate or runtime does. After that it fails with ErrAlreadyInitialized, unless
+// V8 started with it.
+func AllowUnstoppableLoops() error {
+	startup.Lock()
+	defer startup.Unlock()
+	if startup.started && !startup.allowUnstoppableLoops {
+		return ErrAlreadyInitialized
+	}
+	startup.allowUnstoppableLoops = true
+	return nil
+}
 
 // Initialize initializes the V8 engine. Must be called before any other V8 operations.
 func Initialize() error {
-	initOnce.Do(func() {
-		// Initialize V8
-		C.v8go_init()
-	})
-	return initErr
+	startup.Lock()
+	defer startup.Unlock()
+	if !startup.started {
+		allow := C.int(0)
+		if startup.allowUnstoppableLoops {
+			allow = 1
+		}
+		C.v8go_initialize(allow)
+		startup.started = true
+	}
+	return nil
 }
 
 // Dispose shuts down the V8 engine.

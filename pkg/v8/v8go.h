@@ -8,8 +8,9 @@
 extern "C" {
 #endif
 
-// V8 initialization
-void v8go_init();
+// V8 initialization. V8 keeps every check that lets a loop be stopped unless
+// allow_unstoppable_loops is set (see AllowUnstoppableLoops in v8go.go).
+void v8go_initialize(int allow_unstoppable_loops);
 void v8go_dispose();
 
 // Isolate creation parameters. Zero means "use V8 defaults" for each field.

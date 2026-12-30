@@ -19,6 +19,7 @@ import (
 	"proto.zip/studio/orbital/pkg/nodejs"
 	"proto.zip/studio/orbital/pkg/nodejs/esm"
 	"proto.zip/studio/orbital/pkg/runtime"
+	"proto.zip/studio/orbital/pkg/v8"
 )
 
 // orbitalVersion is the module version the Release workflow records, without its "v".
@@ -201,6 +202,15 @@ func main() {
 				os.Exit(1)
 			}
 			scriptFile = arg
+		}
+	}
+
+	// Like Node, the CLI runs code its user chose, so V8 gets all its optimizations. --sandbox
+	// is for code the user doesn't trust, so there every loop keeps a way to be stopped.
+	if !sandboxMode {
+		if err := v8.AllowUnstoppableLoops(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
 		}
 	}
 

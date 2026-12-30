@@ -450,7 +450,7 @@ static size_t physicalMemory() {
     return static_cast<size_t>(pages) * static_cast<size_t>(page_size);
 }
 
-void v8go_init() {
+void v8go_initialize(int allow_unstoppable_loops) {
     if (g_initialized) return;
 
     // Required for Isolate::RequestGarbageCollectionForTesting. Must be set
@@ -466,6 +466,17 @@ void v8go_init() {
     // call (or are spawned by Go's template thread), so turn the keys off.
     // Must be set before V8::Initialize, which reads it.
     V8::SetFlagsFromString("--no-memory-protection-keys");
+
+    // TerminateExecution, which Runtime.Kill and the memory limit rely on, stops a
+    // loop at the interrupt check V8 puts in it. TurboFan's loop unrolling phase
+    // also drops that check from loops that run only a few times. When such a loop
+    // has no check of its own, like the one that fills a new array, V8 drops the
+    // enclosing loop's instead (skip_next_stack_check_ in V8's
+    // LoopStackCheckElisionReducer), and nothing can stop that one. So the phase is
+    // off, unless the embedder runs only code it trusts.
+    if (!allow_unstoppable_loops) {
+        V8::SetFlagsFromString("--no-turboshaft-loop-unrolling");
+    }
 
     V8::InitializeICUDefaultLocation("");
     V8::InitializeExternalStartupData("");
