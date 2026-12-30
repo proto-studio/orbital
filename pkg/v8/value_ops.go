@@ -172,7 +172,7 @@ func (c *Context) ProxyTargetFunction() (*Value, error) {
 // in its argument encodes, with U+FFFD for malformed sequences, as Node decodes them. The
 // argument is an ArrayBuffer, a SharedArrayBuffer or a view of either; for anything else it
 // answers undefined. It throws an error with code ERR_STRING_TOO_LONG for a string longer than
-// V8 allows.
+// V8 allows, and a RangeError when there's no memory for the copy it makes of shared bytes.
 func (c *Context) DecodeUTF8Function() (*Value, error) {
 	if c.ptr == nil {
 		return nil, ErrDisposed

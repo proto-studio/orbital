@@ -91,6 +91,52 @@ func TestMemoryBudgetArrayBuffers(t *testing.T) {
 	}
 }
 
+// Decoding shared memory takes a copy of it, which counts against the budget while it lasts.
+func TestMemoryBudgetDecodeUTF8Shared(t *testing.T) {
+	b := v8.NewMemoryBudget(128 * mb)
+	_, ctx := newBudgetContext(t, v8.IsolateOptions{MaxHeapSizeInBytes: 32 * mb, MemoryBudget: b})
+	decode, err := ctx.DecodeUTF8Function()
+	if err != nil {
+		t.Fatal(err)
+	}
+	global, err := ctx.Global()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := global.Set("decode", decode); err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		t.Helper()
+		v, err := ctx.RunScript(`try { String(decode(shared).length) } catch (e) { e.name + ': ' + e.message }`, "decode.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.String()
+	}
+	if _, err := ctx.RunScript(`globalThis.shared = new Uint8Array(new SharedArrayBuffer(1024 * 1024)).fill(120); undefined`, "shared.js"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Room for half the copy.
+	taken := b.Available() - mb/2
+	if err := b.Charge(taken); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := run(), "RangeError: Array buffer allocation failed"; got != want {
+		t.Errorf("without room for the copy: %q, want %q", got, want)
+	}
+	b.Release(taken)
+
+	before := b.Used()
+	if got, want := run(), "1048576"; got != want {
+		t.Errorf("with room for the copy: %q, want %q", got, want)
+	}
+	if got := b.Used(); got >= before+mb {
+		t.Errorf("the copy is still charged: used %d, %d before", got, before)
+	}
+}
+
 // A heap grows from the budget past what it starts with, and an isolate that can't grow
 // any more runs out of memory without taking the process with it.
 func TestMemoryBudgetHeapOutOfMemory(t *testing.T) {

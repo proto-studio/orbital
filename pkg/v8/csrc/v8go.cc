@@ -19,7 +19,6 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <new>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -1568,18 +1567,25 @@ static void DecodeUtf8Callback(const FunctionCallbackInfo<Value>& info) {
     }
 
     // V8 reads the bytes twice, to measure the string and then to fill it, so they mustn't
-    // change in between, as another thread could change shared ones.
-    std::unique_ptr<uint8_t[]> copy;
-    if (shared) {
-        copy.reset(new (std::nothrow) uint8_t[bytes.size()]);
-        if (copy) {
-            memcpy(copy.get(), bytes.data(), bytes.size());
-            bytes = {copy.get(), bytes.size()};
+    // change in between, as another thread could change shared ones. The copy is allocated as an
+    // ArrayBuffer's contents are, so it counts against a MemoryBudget.
+    const bool fits = bytes.size() <= static_cast<size_t>(INT_MAX);
+    std::unique_ptr<BackingStore> copy;
+    if (shared && fits) {
+        copy = ArrayBuffer::NewBackingStore(
+            isolate, bytes.size(), BackingStoreInitializationMode::kUninitialized,
+            BackingStoreOnFailureMode::kReturnNull);
+        if (!copy) {
+            isolate->ThrowException(Exception::RangeError(
+                String::NewFromUtf8Literal(isolate, "Array buffer allocation failed")));
+            return;
         }
+        memcpy(copy->Data(), bytes.data(), bytes.size());
+        bytes = {static_cast<const uint8_t*>(copy->Data()), bytes.size()};
     }
 
     Local<String> str;
-    if ((!shared || copy) && bytes.size() <= static_cast<size_t>(INT_MAX) &&
+    if (fits &&
         String::NewFromUtf8(isolate, reinterpret_cast<const char*>(bytes.data()),
                             NewStringType::kNormal, static_cast<int>(bytes.size())).ToLocal(&str)) {
         info.GetReturnValue().Set(str);
