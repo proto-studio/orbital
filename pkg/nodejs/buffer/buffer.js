@@ -1,4 +1,4 @@
-(function() {
+(function(decodeUtf8) {
 	'use strict';
 
 	// Polyfill TextEncoder/TextDecoder if not available
@@ -100,70 +100,13 @@
 			constructor(encoding = 'utf-8') {
 				this.encoding = encoding;
 			}
-			decode(bytes) {
-				// Each lead byte fixes how many continuation bytes follow and the range of the
-				// first one. A malformed sequence becomes one U+FFFD, and decoding resumes at the
-				// byte that broke it.
-				let str = '';
-				for (let i = 0; i < bytes.length;) {
-					const b = bytes[i++];
-					if (b < 0x80) {
-						str += String.fromCharCode(b);
-						continue;
-					}
-					let needed = 0;
-					let code = 0;
-					// 0x80 (10000000) is the lowest valid UTF-8 continuation byte.
-					let lower = 0x80;
-					// 0xBF (10111111) is the highest valid UTF-8 continuation byte.
-					let upper = 0xbf;
-					// 0xC2-0xDF lead a 2-byte sequence; 0xC0 and 0xC1 could only start overlong encodings.
-					if (b >= 0xc2 && b <= 0xdf) {
-						needed = 1;
-						// 0x1F keeps the 5 payload bits of a 2-byte lead (110xxxxx).
-						code = b & 0x1f;
-					// 0xE0-0xEF lead a 3-byte sequence.
-					} else if (b >= 0xe0 && b <= 0xef) {
-						needed = 2;
-						// 0x0F keeps the 4 payload bits of a 3-byte lead (1110xxxx).
-						code = b & 0x0f;
-						// After 0xE0 the next byte must be at least 0xA0; anything lower is an overlong encoding.
-						if (b === 0xe0) lower = 0xa0;
-						// After 0xED the next byte must be at most 0x9F; anything higher encodes a UTF-16 surrogate (U+D800-U+DFFF).
-						if (b === 0xed) upper = 0x9f;
-					// 0xF0-0xF4 lead a 4-byte sequence; 0xF5 and up would go past U+10FFFF.
-					} else if (b >= 0xf0 && b <= 0xf4) {
-						needed = 3;
-						// 0x07 keeps the 3 payload bits of a 4-byte lead (11110xxx).
-						code = b & 0x07;
-						// After 0xF0 the next byte must be at least 0x90; anything lower is an overlong encoding.
-						if (b === 0xf0) lower = 0x90;
-						// After 0xF4 the next byte must be at most 0x8F; anything higher is past U+10FFFF.
-						if (b === 0xf4) upper = 0x8f;
-					} else {
-						// \ufffd is U+FFFD, the replacement character for a malformed sequence.
-						str += '\ufffd';
-						continue;
-					}
-					while (needed > 0 && i < bytes.length && bytes[i] >= lower && bytes[i] <= upper) {
-						// 0x3F keeps the 6 payload bits of a continuation byte (10xxxxxx).
-						code = (code << 6) | (bytes[i++] & 0x3f);
-						// Later continuation bytes take the full range again, from 0x80 (10000000)...
-						lower = 0x80;
-						// ...to 0xBF (10111111).
-						upper = 0xbf;
-						needed--;
-					}
-					if (needed > 0) {
-						// \ufffd is U+FFFD, the replacement character for a malformed sequence.
-						str += '\ufffd';
-					// Code points above 0xFFFF, past the Basic Multilingual Plane, need a UTF-16 surrogate pair.
-					} else if (code > 0xffff) {
-						const offset = code - 0x10000;
-						str += String.fromCharCode(0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff));
-					} else {
-						str += String.fromCharCode(code);
-					}
+			decode(input) {
+				if (input === undefined) return '';
+				const str = decodeUtf8(input);
+				if (str === undefined) {
+					const err = new TypeError('The "list" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.');
+					err.code = 'ERR_INVALID_ARG_TYPE';
+					throw err;
 				}
 				return str;
 			}
@@ -613,8 +556,7 @@
 					return ascii;
 				case 'utf8':
 				default:
-					const decoder = new TextDecoder('utf-8');
-					return decoder.decode(slice);
+					return decodeUtf8(slice);
 			}
 		}
 
@@ -1054,4 +996,4 @@
 	}
 
 	return Buffer;
-})()
+})

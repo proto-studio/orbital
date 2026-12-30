@@ -168,6 +168,22 @@ func (c *Context) ProxyTargetFunction() (*Value, error) {
 	return newValue(ptr, c), nil
 }
 
+// DecodeUTF8Function returns a new JavaScript function of c that answers the string the UTF-8
+// in its argument encodes, with U+FFFD for malformed sequences, as Node decodes them. The
+// argument is an ArrayBuffer, a SharedArrayBuffer or a view of either; for anything else it
+// answers undefined. It throws an error with code ERR_STRING_TOO_LONG for a string longer than
+// V8 allows.
+func (c *Context) DecodeUTF8Function() (*Value, error) {
+	if c.ptr == nil {
+		return nil, ErrDisposed
+	}
+	ptr := C.v8go_decode_utf8_function(c.ptr)
+	if ptr == nil {
+		return nil, errors.New("v8: could not make the UTF-8 decoding function")
+	}
+	return newValue(ptr, c), nil
+}
+
 // ProxyTarget reports whether v is a proxy and, if so, returns its target, following proxies of
 // proxies; a revoked proxy's target is null. No trap runs.
 func (v *Value) ProxyTarget() (*Value, bool) {

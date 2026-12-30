@@ -1,0 +1,294 @@
+{
+  "bodies": {
+    "Request": {
+      "arrayBuffer": "{\"k\":\"\\u00e9\\u20ac\\ud83d\\ude00\"}",
+      "dataView": "{\"k\":\"\\u00e9\\u20ac\\ud83d\\ude00\"}",
+      "json": "\\u00e9\\u20ac\\ud83d\\ude00",
+      "malformed": "a\\ufffdb\\ufffd\\ufffd\\ufffd\\ufffd",
+      "text": "{\"k\":\"\\u00e9\\u20ac\\ud83d\\ude00\"}"
+    },
+    "Response": {
+      "arrayBuffer": "{\"k\":\"\\u00e9\\u20ac\\ud83d\\ude00\"}",
+      "dataView": "{\"k\":\"\\u00e9\\u20ac\\ud83d\\ude00\"}",
+      "json": "\\u00e9\\u20ac\\ud83d\\ude00",
+      "malformed": "a\\ufffdb\\ufffd\\ufffd\\ufffd\\ufffd",
+      "text": "{\"k\":\"\\u00e9\\u20ac\\ud83d\\ude00\"}"
+    }
+  },
+  "decode of every edge": "2f4b8b2197f9d7d3ae11738bf6e5c268f249de4f1087d3d0b8dcfab43231377e",
+  "long": {
+    "ascii": {
+      "decode": "hi",
+      "toString": "hi"
+    },
+    "cut off by another lead": {
+      "decode": "\\ufffd\\u20ac\\ufffd\\ud83d\\ude00",
+      "toString": "\\ufffd\\u20ac\\ufffd\\ud83d\\ude00"
+    },
+    "cut off by ascii": {
+      "decode": "\\ufffdA\\ufffdB\\ufffdC",
+      "toString": "\\ufffdA\\ufffdB\\ufffdC"
+    },
+    "first after surrogates": {
+      "decode": "\\ue000",
+      "toString": "\\ue000"
+    },
+    "four bytes": {
+      "decode": "\\ud83d\\ude00",
+      "toString": "\\ud83d\\ude00"
+    },
+    "four bytes cut off after 1": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "four bytes cut off after 2": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "four bytes cut off after 3": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "high surrogate": {
+      "decode": "\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd"
+    },
+    "highest code point": {
+      "decode": "\\udbff\\udfff",
+      "toString": "\\udbff\\udfff"
+    },
+    "invalid leads": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "last before surrogates": {
+      "decode": "\\ud7ff",
+      "toString": "\\ud7ff"
+    },
+    "lone continuation": {
+      "decode": "\\ufffd",
+      "toString": "\\ufffd"
+    },
+    "low surrogate": {
+      "decode": "\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd"
+    },
+    "noncharacters": {
+      "decode": "\\ufffe\\uffff\\ufdd0",
+      "toString": "\\ufffe\\uffff\\ufdd0"
+    },
+    "nul": {
+      "decode": "a\\u0000b",
+      "toString": "a\\u0000b"
+    },
+    "overlong 2": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "overlong 3": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "overlong 4": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "past the last code point": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "run of continuations": {
+      "decode": "a\\ufffd\\ufffd\\ufffd\\ufffdb",
+      "toString": "a\\ufffd\\ufffd\\ufffd\\ufffdb"
+    },
+    "surrogate cut off": {
+      "decode": "a\\ufffd\\ufffd",
+      "toString": "a\\ufffd\\ufffd"
+    },
+    "surrogate pair": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "three bytes": {
+      "decode": "\\u20ac",
+      "toString": "\\u20ac"
+    },
+    "three bytes cut off after 1": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "three bytes cut off after 2": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "two bytes": {
+      "decode": "\\u00e9",
+      "toString": "\\u00e9"
+    },
+    "two bytes cut off": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    }
+  },
+  "malformed": {
+    "ascii": {
+      "decode": "hi",
+      "toString": "hi"
+    },
+    "cut off by another lead": {
+      "decode": "\\ufffd\\u20ac\\ufffd\\ud83d\\ude00",
+      "toString": "\\ufffd\\u20ac\\ufffd\\ud83d\\ude00"
+    },
+    "cut off by ascii": {
+      "decode": "\\ufffdA\\ufffdB\\ufffdC",
+      "toString": "\\ufffdA\\ufffdB\\ufffdC"
+    },
+    "first after surrogates": {
+      "decode": "\\ue000",
+      "toString": "\\ue000"
+    },
+    "four bytes": {
+      "decode": "\\ud83d\\ude00",
+      "toString": "\\ud83d\\ude00"
+    },
+    "four bytes cut off after 1": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "four bytes cut off after 2": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "four bytes cut off after 3": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "high surrogate": {
+      "decode": "\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd"
+    },
+    "highest code point": {
+      "decode": "\\udbff\\udfff",
+      "toString": "\\udbff\\udfff"
+    },
+    "invalid leads": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "last before surrogates": {
+      "decode": "\\ud7ff",
+      "toString": "\\ud7ff"
+    },
+    "lone continuation": {
+      "decode": "\\ufffd",
+      "toString": "\\ufffd"
+    },
+    "low surrogate": {
+      "decode": "\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd"
+    },
+    "noncharacters": {
+      "decode": "\\ufffe\\uffff\\ufdd0",
+      "toString": "\\ufffe\\uffff\\ufdd0"
+    },
+    "nul": {
+      "decode": "a\\u0000b",
+      "toString": "a\\u0000b"
+    },
+    "overlong 2": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "overlong 3": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "overlong 4": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "past the last code point": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "run of continuations": {
+      "decode": "a\\ufffd\\ufffd\\ufffd\\ufffdb",
+      "toString": "a\\ufffd\\ufffd\\ufffd\\ufffdb"
+    },
+    "surrogate cut off": {
+      "decode": "a\\ufffd\\ufffd",
+      "toString": "a\\ufffd\\ufffd"
+    },
+    "surrogate pair": {
+      "decode": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd",
+      "toString": "\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd\\ufffd"
+    },
+    "three bytes": {
+      "decode": "\\u20ac",
+      "toString": "\\u20ac"
+    },
+    "three bytes cut off after 1": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "three bytes cut off after 2": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    },
+    "two bytes": {
+      "decode": "\\u00e9",
+      "toString": "\\u00e9"
+    },
+    "two bytes cut off": {
+      "decode": "a\\ufffd",
+      "toString": "a\\ufffd"
+    }
+  },
+  "toString of every edge": "2f4b8b2197f9d7d3ae11738bf6e5c268f249de4f1087d3d0b8dcfab43231377e",
+  "views": {
+    "200": {
+      "ArrayBuffer": "h\\u00e9llo w\\u00f6rld!",
+      "BigInt64Array": "h\\u00e9llo w",
+      "Buffer": "h\\u00e9llo w\\u00f6rld!",
+      "DataView": "h\\u00e9llo w\\u00f6rld!",
+      "DataView to the end": "h\\u00e9llo w\\u00f6rld!zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "DataView within a character": "\\ufffdllo w",
+      "Float32Array": "h\\u00e9llo w\\u00f6rl",
+      "Int8Array": "h\\u00e9llo w\\u00f6rld!",
+      "SharedArrayBuffer": "h\\u00e9llo w\\u00f6rld!",
+      "Uint16Array": "h\\u00e9llo w\\u00f6rld!",
+      "Uint8Array": "h\\u00e9llo w\\u00f6rld!",
+      "Uint8Array of a SharedArrayBuffer": "w\\u00f6rld!",
+      "Uint8ClampedArray": "h\\u00e9llo w\\u00f6rld!",
+      "empty": "",
+      "empty ArrayBuffer": "",
+      "subarray": "\\u00e9llo ",
+      "toString past the end": "\\ufffdrld!",
+      "toString range": "\\ufffdllo w\\ufffd"
+    },
+    "8": {
+      "ArrayBuffer": "h\\u00e9llo w\\u00f6rld!",
+      "BigInt64Array": "h\\u00e9llo w",
+      "Buffer": "h\\u00e9llo w\\u00f6rld!",
+      "DataView": "h\\u00e9llo w\\u00f6rld!",
+      "DataView to the end": "h\\u00e9llo w\\u00f6rld!zzzzzzzz",
+      "DataView within a character": "\\ufffdllo w",
+      "Float32Array": "h\\u00e9llo w\\u00f6rl",
+      "Int8Array": "h\\u00e9llo w\\u00f6rld!",
+      "SharedArrayBuffer": "h\\u00e9llo w\\u00f6rld!",
+      "Uint16Array": "h\\u00e9llo w\\u00f6rld!",
+      "Uint8Array": "h\\u00e9llo w\\u00f6rld!",
+      "Uint8Array of a SharedArrayBuffer": "w\\u00f6rld!",
+      "Uint8ClampedArray": "h\\u00e9llo w\\u00f6rld!",
+      "empty": "",
+      "empty ArrayBuffer": "",
+      "subarray": "\\u00e9llo ",
+      "toString past the end": "\\ufffdrld!",
+      "toString range": "\\ufffdllo w\\ufffd"
+    },
+    "nothing": "",
+    "number": "TypeError ERR_INVALID_ARG_TYPE",
+    "string": "TypeError ERR_INVALID_ARG_TYPE",
+    "undefined": ""
+  }
+}
