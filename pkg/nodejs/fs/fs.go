@@ -464,17 +464,14 @@ func (f *FS) createStatObject(ctx *v8.Context, stat *runtime.FileInfo) *v8.Value
 	num("size", float64(stat.Size))
 	num("blocks", blocks)
 	// The same ten numbers exactly, as decimal strings, for { bigint: true }, since an inode
-	// or size past 2^53 doesn't fit a Number.
-	exact, _ := ctx.NewArray(10)
-	for i, v := range []string{
+	// or size past 2^53 doesn't fit a Number. They go as one string, since each value costs a
+	// call into V8 and few callers want these.
+	exact, _ := ctx.NewString(strings.Join([]string{
 		strconv.FormatUint(stat.Dev, 10), strconv.FormatUint(uint64(posixMode(stat.Mode)), 10),
 		strconv.FormatFloat(nlink, 'f', 0, 64), strconv.Itoa(stat.Uid), strconv.Itoa(stat.Gid),
 		strconv.FormatUint(stat.Rdev, 10), strconv.FormatFloat(blksize, 'f', 0, 64),
 		strconv.FormatUint(stat.Ino, 10), strconv.FormatInt(stat.Size, 10), strconv.FormatFloat(blocks, 'f', 0, 64),
-	} {
-		sv, _ := ctx.NewString(v)
-		exact.SetIndex(i, sv)
-	}
+	}, ","))
 	obj.Set("exact", exact)
 	num("atimeMs", ms(stat.AccessTime))
 	num("mtimeMs", ms(stat.ModTime))
@@ -482,14 +479,14 @@ func (f *FS) createStatObject(ctx *v8.Context, stat *runtime.FileInfo) *v8.Value
 	num("birthtimeMs", ms(stat.BirthTime))
 	// The same times in whole nanoseconds, as decimal strings, for { bigint: true }, since a
 	// Number can't hold them exactly.
-	nsTimes, _ := ctx.NewArray(4)
+	var ns [4]string
 	for i, t := range []time.Time{stat.AccessTime, stat.ModTime, stat.ChangeTime, stat.BirthTime} {
 		if t.IsZero() {
 			t = stat.ModTime
 		}
-		v, _ := ctx.NewString(nanos(t))
-		nsTimes.SetIndex(i, v)
+		ns[i] = nanos(t)
 	}
+	nsTimes, _ := ctx.NewString(strings.Join(ns[:], ","))
 	obj.Set("timesNs", nsTimes)
 	return obj
 }
@@ -696,7 +693,7 @@ func (f *FS) readFileFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 			contents = fileContents(data, asText)
 		}
 
-		f.rt.EventLoop().EnqueueMicrotask(func() {
+		f.complete(ctx, func() {
 			if err != nil {
 				if tooLarge := f.asyncFileTooLarge(ctx, err); tooLarge != nil {
 					f.rt.MakeCallback(callback, nil, tooLarge, ctx.Null())
@@ -746,7 +743,7 @@ func (f *FS) writeFileFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 			failed, err = f.writeFileCounted(fsys, path, data, flags, perm)
 		}
 
-		f.rt.EventLoop().EnqueueMicrotask(func() {
+		f.complete(ctx, func() {
 			if err != nil {
 				f.rt.MakeCallback(callback, nil, f.asyncFsError(ctx, err, failed, path))
 			} else {
@@ -833,7 +830,7 @@ func (f *FS) statFunc(info *v8.FunctionCallbackInfo, syscallName string) *v8.Val
 
 		stat, err := statPath(path)
 
-		f.rt.EventLoop().EnqueueMicrotask(func() {
+		f.complete(ctx, func() {
 			if err != nil {
 				f.rt.MakeCallback(callback, nil, f.asyncFsError(ctx, err, syscallName, path), ctx.Null())
 				return
@@ -946,7 +943,7 @@ func (f *FS) readStreamReadFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 	h, ok := f.readStreams[id]
 	f.rsMu.Unlock()
 	if !ok {
-		f.rt.EventLoop().EnqueueMicrotask(func() {
+		f.complete(ctx, func() {
 			errVal, _ := ctx.NewString("EBADF: bad file descriptor, read")
 			f.rt.MakeCallback(callback, nil, errVal, ctx.Null())
 		})
@@ -962,7 +959,7 @@ func (f *FS) readStreamReadFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 		toRead := size
 		if h.limited {
 			if h.remaining <= 0 {
-				f.rt.EventLoop().EnqueueMicrotask(func() {
+				f.complete(ctx, func() {
 					f.rt.MakeCallback(callback, nil, ctx.Null(), ctx.Null())
 				})
 				return
@@ -978,7 +975,7 @@ func (f *FS) readStreamReadFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 			h.remaining -= int64(n)
 		}
 
-		f.rt.EventLoop().EnqueueMicrotask(func() {
+		f.complete(ctx, func() {
 			if n > 0 {
 				dataVal, _ := ctx.NewString(latin1String(buf[:n]))
 				f.rt.MakeCallback(callback, nil, ctx.Null(), dataVal)

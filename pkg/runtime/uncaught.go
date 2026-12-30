@@ -355,6 +355,7 @@ func (rt *Runtime) MakeCallback(fn, recv *v8.Value, args ...*v8.Value) *v8.Value
 		if err != nil {
 			return nil
 		}
+		defer global.Release()
 		recv = global
 	}
 	callArgs := make([]*v8.Value, 0, len(args)+2)
