@@ -30,8 +30,19 @@ func (b *Buffer) Register(rt *runtime.Runtime) error {
 	b.rt = rt
 	ctx := rt.Context()
 
-	// Execute the embedded JavaScript to create the Buffer class
-	result, err := ctx.RunScript(bufferJS, "buffer.js")
+	// The embedded JavaScript is a function that creates the Buffer class, given the native
+	// UTF-8 decoder.
+	factory, err := ctx.RunScript(bufferJS, "buffer.js")
+	if err != nil {
+		return err
+	}
+	defer factory.Release()
+	decodeUTF8, err := ctx.DecodeUTF8Function()
+	if err != nil {
+		return err
+	}
+	defer decodeUTF8.Release()
+	result, err := factory.Call(nil, decodeUTF8)
 	if err != nil {
 		return err
 	}

@@ -175,6 +175,7 @@ void* v8go_object_get_own_non_index_keys(void* context, void* object);
 void* v8go_own_non_index_keys_function(void* context);
 void* v8go_constructor_name_function(void* context);
 void* v8go_proxy_target_function(void* context);
+void* v8go_decode_utf8_function(void* context);
 void* v8go_value_proxy_target(void* context, void* value, int* is_proxy);
 void v8go_value_release(void* value);
 

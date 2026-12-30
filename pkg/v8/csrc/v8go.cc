@@ -14,9 +14,13 @@
 #include <libplatform/libplatform.h>
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <memory>
+#include <new>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1531,6 +1535,69 @@ static void ProxyTargetCallback(const FunctionCallbackInfo<Value>& info) {
     info.GetReturnValue().Set(target);
 }
 
+// A JavaScript function answering the string the UTF-8 in its argument encodes, with U+FFFD for
+// malformed sequences as in Node. It takes an ArrayBuffer, a SharedArrayBuffer or a view of
+// either, and answers undefined for anything else. It runs in C++, so the bytes never pass
+// through Go.
+static void DecodeUtf8Callback(const FunctionCallbackInfo<Value>& info) {
+    if (info.Length() < 1) return;
+    Isolate* isolate = info.GetIsolate();
+
+    std::span<const uint8_t> bytes;
+    bool shared = false;
+    // V8 keeps the contents of a small typed array on its own heap, where they can move, so
+    // GetContents copies those here.
+    uint8_t small[256];
+    if (info[0]->IsArrayBufferView()) {
+        Local<ArrayBufferView> view = info[0].As<ArrayBufferView>();
+        bytes = view->GetContents(small);
+        shared = view->HasBuffer() && view->GetBuffer()->IsSharedArrayBuffer();
+    } else if (info[0]->IsArrayBuffer()) {
+        Local<ArrayBuffer> buffer = info[0].As<ArrayBuffer>();
+        bytes = {static_cast<const uint8_t*>(buffer->Data()), buffer->ByteLength()};
+    } else if (info[0]->IsSharedArrayBuffer()) {
+        Local<SharedArrayBuffer> buffer = info[0].As<SharedArrayBuffer>();
+        bytes = {static_cast<const uint8_t*>(buffer->Data()), buffer->ByteLength()};
+        shared = true;
+    } else {
+        return;
+    }
+    if (bytes.empty()) {
+        info.GetReturnValue().SetEmptyString();
+        return;
+    }
+
+    // V8 reads the bytes twice, to measure the string and then to fill it, so they mustn't
+    // change in between, as another thread could change shared ones.
+    std::unique_ptr<uint8_t[]> copy;
+    if (shared) {
+        copy.reset(new (std::nothrow) uint8_t[bytes.size()]);
+        if (copy) {
+            memcpy(copy.get(), bytes.data(), bytes.size());
+            bytes = {copy.get(), bytes.size()};
+        }
+    }
+
+    Local<String> str;
+    if ((!shared || copy) && bytes.size() <= static_cast<size_t>(INT_MAX) &&
+        String::NewFromUtf8(isolate, reinterpret_cast<const char*>(bytes.data()),
+                            NewStringType::kNormal, static_cast<int>(bytes.size())).ToLocal(&str)) {
+        info.GetReturnValue().Set(str);
+        return;
+    }
+    // NewFromUtf8 gives nothing, and throws nothing, for more than String::kMaxLength.
+    Local<Context> context = isolate->GetCurrentContext();
+    char message[80];
+    snprintf(message, sizeof message, "Cannot create a string longer than 0x%x characters",
+             String::kMaxLength);
+    Local<Value> error = Exception::Error(String::NewFromUtf8(isolate, message).ToLocalChecked());
+    if (error.As<Object>()->Set(context, String::NewFromUtf8Literal(isolate, "code"),
+                                String::NewFromUtf8Literal(isolate, "ERR_STRING_TOO_LONG")).IsNothing()) {
+        return;
+    }
+    isolate->ThrowException(error);
+}
+
 // Makes a JavaScript function in the context that runs callback.
 static void* nativeFunction(void* context_ptr, FunctionCallback callback) {
     if (!context_ptr) return nullptr;
@@ -1561,6 +1628,10 @@ void* v8go_constructor_name_function(void* context_ptr) {
 
 void* v8go_proxy_target_function(void* context_ptr) {
     return nativeFunction(context_ptr, ProxyTargetCallback);
+}
+
+void* v8go_decode_utf8_function(void* context_ptr) {
+    return nativeFunction(context_ptr, DecodeUtf8Callback);
 }
 
 // The target of value when it's a proxy, following proxies of proxies, with *is_proxy set; a
