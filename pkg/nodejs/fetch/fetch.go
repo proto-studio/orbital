@@ -347,7 +347,7 @@ func (f *Fetch) enqueueResponse(op *fetchOp, jsCtx *v8.Context, callback *v8.Val
 // current task made for it. V8 would otherwise keep each until Go collected it, and Go can't
 // see how much a body holds.
 func (f *Fetch) deliver(jsCtx *v8.Context, callback *v8.Value, args ...*v8.Value) {
-	f.rt.MakeCallback(callback, nil, args...)
+	f.rt.MakeCallback(callback, nil, args...).Release()
 	for _, arg := range args {
 		arg.Release()
 	}

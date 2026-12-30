@@ -78,20 +78,22 @@
   class BigIntStats {}
   Object.assign(BigIntStats.prototype, Stats.prototype);
   const NS_PER_MS = 1000000n;
-  // The exact times in nanoseconds, as decimal strings, which the native layer gives beside
-  // the millisecond numbers, since a Number can't hold them.
+  // The exact times in nanoseconds, as decimal strings joined with commas, which the native
+  // layer gives beside the millisecond numbers, since a Number can't hold them.
   const kNs = Symbol('ns');
   const kExact = Symbol('exact');
   function toBigIntStats(s) {
     const b = new BigIntStats();
+    const exact = s[kExact] && s[kExact].split(',');
+    const times = s[kNs] && s[kNs].split(',');
     ['dev', 'mode', 'nlink', 'uid', 'gid', 'rdev', 'blksize', 'ino', 'size', 'blocks'].forEach((key, i) => {
-      b[key] = s[kExact] ? BigInt(s[kExact][i]) : BigInt(Math.trunc(s[key]));
+      b[key] = exact ? BigInt(exact[i]) : BigInt(Math.trunc(s[key]));
     });
     // Whole milliseconds come from the exact nanoseconds when there are any, since the
     // Number can round up into the next millisecond.
     ['atime', 'mtime', 'ctime', 'birthtime'].forEach((key, i) => {
-      if (s[kNs]) {
-        const ns = BigInt(s[kNs][i]);
+      if (times) {
+        const ns = BigInt(times[i]);
         b[key + 'Ms'] = ns >= 0n ? ns / NS_PER_MS : -((-ns + NS_PER_MS - 1n) / NS_PER_MS);
       } else {
         b[key + 'Ms'] = BigInt(Math.floor(s[key + 'Ms']));
@@ -99,7 +101,7 @@
     });
     ['atime', 'mtime', 'ctime', 'birthtime'].forEach((key, i) => {
       const ms = s[key + 'Ms'];
-      b[key + 'Ns'] = s[kNs] ? BigInt(s[kNs][i])
+      b[key + 'Ns'] = times ? BigInt(times[i])
         : BigInt(Math.floor(ms)) * NS_PER_MS + BigInt(Math.round((ms - Math.floor(ms)) * 1e6));
     });
     for (const key of ['atime', 'mtime', 'ctime', 'birthtime']) b[key] = s[key];
@@ -114,8 +116,8 @@
     if (!s || typeof s !== 'object' || s.__fsError || s instanceof Stats) return s;
     const stats = new Stats(s.dev, s.mode, s.nlink, s.uid, s.gid, s.rdev, s.blksize, s.ino, s.size,
       s.blocks, s.atimeMs, s.mtimeMs, s.ctimeMs, s.birthtimeMs);
-    if (Array.isArray(s.timesNs)) Object.defineProperty(stats, kNs, { value: s.timesNs });
-    if (Array.isArray(s.exact)) Object.defineProperty(stats, kExact, { value: s.exact });
+    if (typeof s.timesNs === 'string') Object.defineProperty(stats, kNs, { value: s.timesNs });
+    if (typeof s.exact === 'string') Object.defineProperty(stats, kExact, { value: s.exact });
     return stats;
   }
   // Exposed so the promise and callback layers return the same class.

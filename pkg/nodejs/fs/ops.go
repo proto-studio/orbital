@@ -87,7 +87,7 @@ func (f *FS) asyncCall(op fsOp) v8.FunctionCallback {
 			defer loop.DonePendingWork()
 			defer fsDone()
 			r := work()
-			loop.EnqueueMicrotask(func() {
+			f.complete(ctx, func() {
 				value := f.describe(ctx, r)
 				if value == nil {
 					value = ctx.Undefined()
@@ -101,6 +101,13 @@ func (f *FS) asyncCall(op fsOp) v8.FunctionCallback {
 		})
 		return nil
 	}
+}
+
+// complete queues task, which passes a call's result to its JavaScript callback, and releases
+// the values task makes once it returns, so task must not keep any. A Stats is made of about
+// 20 of them, and leaving each to Go's garbage collector takes longer than the call itself.
+func (f *FS) complete(ctx *v8.Context, task func()) {
+	f.rt.EventLoop().EnqueueMicrotask(func() { ctx.ReleaseAfter(task) })
 }
 
 // fdQueue runs the calls on one descriptor one at a time, in the order they were made, so
