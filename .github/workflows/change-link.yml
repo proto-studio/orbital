@@ -1,12 +1,12 @@
 # Every pull request into main must link an issue, or be labeled as a standard change.
 #
-# This uses pull_request_target so that a pull request can't edit this check to pass itself: the workflow
-# and script both come from the base branch. That's only safe because this job never checks out or runs
-# code from the pull request, and its token can only read.
+# This uses pull_request, because GitHub blocks pull_request_target on public repositories unless a
+# policy allows it. So a pull request can edit this file to pass the check, but reviewers will see that
+# in the diff. The script comes from the base branch, so editing the script doesn't change the result.
 name: Change link
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, edited, reopened, synchronize, labeled, unlabeled, ready_for_review]
 
