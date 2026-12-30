@@ -44,6 +44,57 @@ func TestReleaseAfter(t *testing.T) {
 	}
 }
 
+// A task's values outlive it, even when it runs inside ReleaseAfter, and neither scope takes
+// the other's values. A task that panics closes its scope, so later values fall in the one
+// around it.
+func TestRunTask(t *testing.T) {
+	iso, err := v8.NewIsolate()
+	if err != nil {
+		t.Fatalf("NewIsolate: %v", err)
+	}
+	defer iso.Dispose()
+	ctx, err := iso.NewContext()
+	if err != nil {
+		t.Fatalf("NewContext: %v", err)
+	}
+	defer ctx.Dispose()
+
+	var kept, released, outer, afterPanic *v8.Value
+	ctx.ReleaseAfter(func() {
+		outer, _ = ctx.NewString("outer")
+		iso.RunTask(func() {
+			kept, _ = ctx.NewString("kept")
+			ctx.ReleaseAfter(func() {
+				released, _ = ctx.NewString("released")
+			})
+			if released.IsString() {
+				t.Error("ReleaseAfter in a task kept its value")
+			}
+		})
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("the task's panic was swallowed")
+				}
+			}()
+			iso.RunTask(func() { panic("task") })
+		}()
+		afterPanic, _ = ctx.NewString("after")
+		if !outer.IsString() {
+			t.Error("a task released a value made before it")
+		}
+	})
+	if !kept.IsString() || kept.String() != "kept" {
+		t.Error("the task's value was released with the scope around it")
+	}
+	if outer.IsString() {
+		t.Error("the value made before the task outlived its scope")
+	}
+	if afterPanic.IsString() {
+		t.Error("a value made after a task panicked outlived its scope")
+	}
+}
+
 // A Go callback sees the context it was called in, the same one each call, so values it makes
 // fall in that context's release scopes.
 func TestCallbackValuesFallInReleaseScope(t *testing.T) {
