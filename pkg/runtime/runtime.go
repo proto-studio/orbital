@@ -176,7 +176,8 @@ type Config struct {
 	// DocumentRoot is the root directory for sandboxing.
 	// When set, paths like process.cwd() are relative to this root.
 	DocumentRoot string
-	// Timeout is the maximum execution time. 0 means no timeout.
+	// Timeout is the maximum execution time, counted from New. Once it has passed the
+	// runtime is killed, as by Kill. 0 means no timeout.
 	Timeout time.Duration
 	// IsolateOptions are create-time V8 isolate options (heap limits, etc.).
 	// Heap limits cannot be changed after the isolate is created.
@@ -424,6 +425,13 @@ func New(cfg *Config) (*Runtime, error) {
 		rt.eventLoop.CancelAllTimers()
 		rt.eventLoop.ClearAllMicrotasks()
 		rt.eventLoop.Stop()
+	})
+	// Running out of time is a kill too. The event loop sees the deadline by itself, but only
+	// between tasks, so it can't stop JavaScript that never returns to it.
+	context.AfterFunc(execController.Context(), func() {
+		if execController.Err() == context.DeadlineExceeded {
+			execController.Kill((&TimeoutError{Timeout: cfg.Timeout}).Error())
+		}
 	})
 
 	if err := rt.installUncaught(); err != nil {
@@ -684,7 +692,7 @@ func (rt *Runtime) Kill(reason string) {
 	rt.execController.Kill(reason)
 }
 
-// IsKilled returns true if Kill has been called.
+// IsKilled returns true if Kill has been called or Config.Timeout has passed.
 func (rt *Runtime) IsKilled() bool {
 	return rt.execController.IsKilled()
 }

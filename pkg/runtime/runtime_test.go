@@ -212,6 +212,31 @@ func TestRuntime_Timeout(t *testing.T) {
 	}
 }
 
+// Config.Timeout stops JavaScript that never returns to the event loop, wherever it runs.
+func TestRuntime_TimeoutStopsRunningScript(t *testing.T) {
+	const forever = `for (;;) {}`
+	for name, script := range map[string]string{
+		"main script":      forever,
+		"queued microtask": `Promise.resolve().then(() => { ` + forever + ` }); ` + forever,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt, err := New(&Config{Timeout: 300 * time.Millisecond})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rt.Dispose()
+			late := time.AfterFunc(5*time.Second, func() { rt.Kill("the timeout didn't stop it") })
+			defer late.Stop()
+			if _, err := rt.Run(script, "forever.js"); err == nil {
+				t.Error("Run = nil, want an error")
+			}
+			if got, want := rt.KillReason(), "execution timed out after 300ms"; got != want {
+				t.Errorf("KillReason = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 
