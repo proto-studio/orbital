@@ -80,8 +80,9 @@ type EventLoop struct {
 	pendingWork int32 // atomic counter for pending async work
 	ctx         context.Context
 	cancelCtx   context.CancelFunc
-	drained     func()      // runs once both queues empty; see setDrainedHook
-	platform    func() bool // runs one platform task; see setPlatformHook
+	drained     func()       // runs once both queues empty; see setDrainedHook
+	platform    func() bool  // runs one platform task; see setPlatformHook
+	taskRunner  func(func()) // runs each task and callback; see setTaskRunner
 }
 
 // NewEventLoop creates a new event loop.
@@ -137,6 +138,21 @@ func (el *EventLoop) setDrainedHook(fn func()) {
 // before the loop starts.
 func (el *EventLoop) setPlatformHook(fn func() bool) {
 	el.platform = fn
+}
+
+// setTaskRunner sets a function that runs each timer, immediate, tick and queued callback it's
+// given. Call it before the loop starts.
+func (el *EventLoop) setTaskRunner(run func(task func())) {
+	el.taskRunner = run
+}
+
+// runTask runs one timer, immediate, tick or queued callback. el.mu must not be held.
+func (el *EventLoop) runTask(fn func()) {
+	if el.taskRunner == nil {
+		fn()
+		return
+	}
+	el.taskRunner(fn)
 }
 
 // maxPlatformTasks bounds how many platform tasks runPlatform runs in one go, so tasks that
@@ -383,7 +399,7 @@ func (el *EventLoop) run(done func() bool) bool {
 			if cancelled() {
 				return false
 			}
-			task.fn()
+			el.runTask(task.fn)
 			// Reschedule if it's an interval timer
 			if task.interval > 0 && !task.cancelled.Load() {
 				el.mu.Lock()
@@ -415,7 +431,7 @@ func (el *EventLoop) run(done func() bool) bool {
 				if cancelled() {
 					return false
 				}
-				fn()
+				el.runTask(fn)
 				hooked = false
 				el.mu.Lock()
 			}
@@ -571,7 +587,7 @@ func (el *EventLoop) runCheckBatch(ctx context.Context, batch []*Task, after fun
 			return false
 		}
 		next++
-		task.fn()
+		el.runTask(task.fn)
 		if after() {
 			return true
 		}
@@ -610,7 +626,7 @@ func (el *EventLoop) runTicks(ctx context.Context) bool {
 			el.ticks = el.ticks[1:]
 			locked = false
 			el.mu.Unlock()
-			fn()
+			el.runTask(fn)
 			el.mu.Lock()
 			locked = true
 		}
@@ -647,7 +663,7 @@ func (el *EventLoop) RunOnce() bool {
 	// Process queued callbacks
 	for fn := el.nextQueuedLocked(); fn != nil; fn = el.nextQueuedLocked() {
 		el.mu.Unlock()
-		fn()
+		el.runTask(fn)
 		el.mu.Lock()
 	}
 
@@ -662,7 +678,7 @@ func (el *EventLoop) RunOnce() bool {
 			task := heap.Pop(&el.timers).(*Task)
 			el.mu.Unlock()
 			if !task.cancelled.Load() {
-				task.fn()
+				el.runTask(task.fn)
 				if task.interval > 0 && !task.cancelled.Load() {
 					el.mu.Lock()
 					task.scheduled = time.Now().Add(task.interval)

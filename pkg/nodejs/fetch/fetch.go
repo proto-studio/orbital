@@ -320,8 +320,7 @@ func (f *Fetch) enqueueResponse(op *fetchOp, jsCtx *v8.Context, callback *v8.Val
 				errMsg = ctxErr.Err().Error()
 			}
 			errVal, _ := jsCtx.NewString(errMsg)
-			f.rt.MakeCallback(callback, nil, errVal, jsCtx.NewNumber(0), jsCtx.Null(), jsCtx.Null(), jsCtx.Null(), jsCtx.NewNumber(0))
-			jsCtx.PerformMicrotaskCheckpoint()
+			f.deliver(jsCtx, callback, errVal, jsCtx.NewNumber(0), jsCtx.Null(), jsCtx.Null(), jsCtx.Null(), jsCtx.NewNumber(0))
 			return
 		}
 
@@ -333,7 +332,7 @@ func (f *Fetch) enqueueResponse(op *fetchOp, jsCtx *v8.Context, callback *v8.Val
 		}
 		headersVal, _ := jsCtx.NewString(string(headersJSON))
 		statusVal, _ := jsCtx.NewString(statusText)
-		f.rt.MakeCallback(callback, nil,
+		f.deliver(jsCtx, callback,
 			jsCtx.Null(),
 			jsCtx.NewNumber(float64(status)),
 			statusVal,
@@ -341,8 +340,18 @@ func (f *Fetch) enqueueResponse(op *fetchOp, jsCtx *v8.Context, callback *v8.Val
 			bodyVal,
 			jsCtx.NewNumber(float64(streamID)),
 		)
-		jsCtx.PerformMicrotaskCheckpoint()
 	})
+}
+
+// deliver calls callback with args and then releases them, so args must hold only values the
+// current task made for it. V8 would otherwise keep each until Go collected it, and Go can't
+// see how much a body holds.
+func (f *Fetch) deliver(jsCtx *v8.Context, callback *v8.Value, args ...*v8.Value) {
+	f.rt.MakeCallback(callback, nil, args...)
+	for _, arg := range args {
+		arg.Release()
+	}
+	jsCtx.PerformMicrotaskCheckpoint()
 }
 
 func (f *Fetch) finishEarly(op *fetchOp, jsCtx *v8.Context, callback *v8.Value, msg string) {
@@ -352,8 +361,7 @@ func (f *Fetch) finishEarly(op *fetchOp, jsCtx *v8.Context, callback *v8.Value, 
 	}
 	f.rt.EventLoop().EnqueueMicrotask(func() {
 		errVal, _ := jsCtx.NewString(msg)
-		f.rt.MakeCallback(callback, nil, errVal, jsCtx.NewNumber(0), jsCtx.Null(), jsCtx.Null(), jsCtx.Null(), jsCtx.NewNumber(0))
-		jsCtx.PerformMicrotaskCheckpoint()
+		f.deliver(jsCtx, callback, errVal, jsCtx.NewNumber(0), jsCtx.Null(), jsCtx.Null(), jsCtx.Null(), jsCtx.NewNumber(0))
 	})
 }
 
@@ -451,8 +459,7 @@ func (f *Fetch) enqueueRead(jsCtx *v8.Context, callback *v8.Value, errMsg string
 		} else {
 			chunkVal = jsCtx.Null()
 		}
-		f.rt.MakeCallback(callback, nil, errVal, chunkVal, jsCtx.NewBoolean(done))
-		jsCtx.PerformMicrotaskCheckpoint()
+		f.deliver(jsCtx, callback, errVal, chunkVal, jsCtx.NewBoolean(done))
 	})
 }
 

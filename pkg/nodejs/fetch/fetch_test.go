@@ -1,10 +1,13 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -546,5 +549,54 @@ func TestFetch_SlotForAClosedOperationIsGivenBack(t *testing.T) {
 	open.holdSlot(func() { released++ })
 	if released != 1 || open.slot == nil {
 		t.Fatal("the slot of an open operation was given back early")
+	}
+}
+
+// failingClient refuses every request with a long message.
+type failingClient struct{ staticClient }
+
+func (failingClient) Do(context.Context, *runtime.Request) (*runtime.Response, error) {
+	return nil, errors.New(strings.Repeat("no route ", 64<<10/9))
+}
+
+// A runtime that's reused doesn't keep what fetch handed to JavaScript: bodies, streamed or
+// not, headers and errors are all collected once the script drops them.
+func TestFetch_ReusedRuntimeKeepsNoResponses(t *testing.T) {
+	big := bytes.Repeat([]byte("x"), 512<<10)
+	const read = `await (await fetch("http://example.test/")).arrayBuffer();`
+	for name, tc := range map[string]struct {
+		client runtime.HTTPClient
+		use    string
+	}{
+		"streamed body": {streamClient{write: func(pw *io.PipeWriter) {
+			_, _ = pw.Write(big)
+			_ = pw.Close()
+		}}, read},
+		"buffered body": {staticClient{body: big}, read},
+		"headers":       {staticClient{headers: map[string][]string{"x-big": {string(big[:64<<10])}}}, read},
+		"error":         {failingClient{}, `await fetch("http://example.test/").catch(() => {});`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := setupStreamingRuntime(t, &runtime.Config{HTTPClient: tc.client})
+			defer rt.Dispose()
+			heapUsed := func() uint64 {
+				t.Helper()
+				runJS(t, rt, `(async () => { for (let i = 0; i < 20; i++) { `+tc.use+` } return ""; })()`)
+				if err := rt.Isolate().RequestGarbageCollectionForTesting(v8.FullGarbageCollection); err != nil {
+					t.Fatal(err)
+				}
+				stats, err := rt.Isolate().GetHeapStatistics()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return stats.UsedHeapSize
+			}
+			before := heapUsed()
+			heapUsed()
+			// The least any of these leaks over 40 requests is 40 * 64 KB.
+			if after := heapUsed(); after > before+(1<<20) {
+				t.Errorf("heap grew from %d KB to %d KB over 40 requests", before>>10, after>>10)
+			}
+		})
 	}
 }
