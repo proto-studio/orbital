@@ -1,9 +1,9 @@
 {
   "v8_version": "15.9.128.73",
   "module_version": "v0.6.0",
-  "source_commit": "47479f68d80f2089bf46f340ab911b074492d213",
-  "source_run_id": "52843135994",
-  "glue_inputs": "a73fa62b0121f58a126785d3c9eec1510bd0ee1a499a0afb4862b50834046252",
+  "source_commit": "8825b13e0681ff2a240a9aec35ebe75dfa5a53df",
+  "source_run_id": "52856200519",
+  "glue_inputs": "668ec14f483d5212c7c2237e3ed97b803e4f80b55d7ff9fa5e73a704404e61e9",
   "v8_build_config": "d91a8f8af02867726ee457a2f9f1fd80c75a0afba78d6f7b693be8c0f50dce99",
   "glue_build_files": {
     "v8-glue-sdk-darwin-arm64.tar.gz": "66e4031ba963bf2300cb1da33312cdfb5ab74f9eaf252dd8295911f418bf3563",
@@ -18,19 +18,19 @@
       "goos": "linux",
       "goarch": "amd64",
       "filename": "v8-linux-amd64.tar.gz",
-      "sha256": "3a10ff636a61e3a68c976ed313634ce9d8e179487c13dc60c505b6b6c9b9eb9d"
+      "sha256": "3ea34b55f07787d499b5dae62173c97e26eabb84aa7dc0fada39aa616307e812"
     },
     {
       "goos": "linux",
       "goarch": "arm64",
       "filename": "v8-linux-arm64.tar.gz",
-      "sha256": "79a60f04b8c2fca9afee050cbc3219e761d2e90aea2b088815a09c81c383486a"
+      "sha256": "6444ea8649755b303bfe2c4660121dfe52bdd5094a99892b474b425823730e5e"
     },
     {
       "goos": "darwin",
       "goarch": "arm64",
       "filename": "v8-darwin-arm64.tar.gz",
-      "sha256": "d212a222e3feb68cea5db73ef5d624e36a36360a418681911fa7b62c6bb64d6b"
+      "sha256": "415c879bac50300f5fe741f14dfef0d9f2c1889994bf55bbd0fe085490d7cd09"
     }
   ]
 }
