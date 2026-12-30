@@ -23,7 +23,8 @@ const loopStopChildEnv = "ORBITAL_LOOP_STOP_CHILD"
 // loop that can't be stopped holds its thread for good, or takes gigabytes and has V8 abort.
 type loopStopCase struct {
 	Script string
-	// Stop is what ends it: "kill" (Runtime.Kill, or terminate() for a worker), "dispose"
+	// Stop is what ends it: "kill" (Runtime.Kill, or terminate() for a worker), "timeout"
+	// (Config.Timeout), "dispose"
 	// (a worker whose parent runtime is killed and disposed), or "memory" (a 128 MB limit).
 	Stop   string
 	Worker bool
@@ -59,6 +60,7 @@ func TestAllocatingLoopsStop(t *testing.T) {
 	loops := []struct{ name, script, stop string }{
 		{"ring", ringLoop, "kill"},
 		{"hot ring", hotRingLoop, "kill"},
+		{"ring", ringLoop, "timeout"},
 		{"ring", ringLoop, "dispose"},
 		{"hot ring", hotRingLoop, "dispose"},
 		{"grow", growLoop, "memory"},
@@ -67,7 +69,7 @@ func TestAllocatingLoopsStop(t *testing.T) {
 	}
 	for _, loop := range loops {
 		for _, worker := range []bool{false, true} {
-			if loop.stop == "dispose" && !worker {
+			if loop.stop == "dispose" && !worker || loop.stop == "timeout" && worker {
 				continue
 			}
 			where := "main"
@@ -143,6 +145,13 @@ func runLoopStopChild(t *testing.T, spec string) {
 		budget = runtime.NewMemoryBudget(256 * mib)
 	}
 	inst := newBudgeted(t, budget, 128*mib)
+	if c.Stop == "timeout" {
+		timed, err := New(&runtime.Config{Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst = timed
+	}
 	script := c.Script
 	if c.Worker {
 		script = fmt.Sprintf(`
