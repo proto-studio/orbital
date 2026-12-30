@@ -22,6 +22,8 @@ type Runtime struct {
 	isolates            *isolateLimit
 	sockets             *handleLimit
 	files               *handleLimit
+	fetches             openFetches
+	leaveParentFetches  func()
 	socketsClosed       bool  // SocketFactory and HTTPClient refuse everything, so OpenSocket counts nothing
 	filesClosed         bool  // Filesystem refuses everything, so OpenFile counts nothing
 	cryptoMemoryLimit   int64 // Config.CryptoMemoryLimit
@@ -753,6 +755,10 @@ func (rt *Runtime) Dispose() {
 	// Kill execution if not already done
 	if !rt.execController.IsKilled() {
 		rt.execController.Kill("disposed")
+	}
+
+	if rt.leaveParentFetches != nil {
+		rt.leaveParentFetches()
 	}
 
 	// Stop the event loop

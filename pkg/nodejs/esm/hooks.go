@@ -80,6 +80,8 @@ func (e *ESM) ensureLoaderRealm() error {
 	lrt.ShareIsolateLimit(e.rt)
 	// The realm's sockets and files count against this runtime's caps.
 	lrt.ShareHandleLimits(e.rt)
+	// This runtime's CancelOpenFetches reaches the realm's.
+	lrt.ShareOpenFetches(e.rt)
 	// The loader realm belongs to this runtime and is disposed with it.
 	realmID := e.rt.TrackResource(realmCloser{rt: lrt, release: release})
 	fail := func(err error) error {

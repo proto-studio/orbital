@@ -326,6 +326,8 @@ func (w *WorkerThreads) runWorker(wk *worker) int {
 	wrt.ShareIsolateLimit(w.rt)
 	// The worker's sockets and files count against its parent's caps.
 	wrt.ShareHandleLimits(w.rt)
+	// The parent's CancelOpenFetches reaches the worker's.
+	wrt.ShareOpenFetches(w.rt)
 	limits := wk.effectiveLimits(wrt)
 
 	// The pump below may call wrt.Kill, so it must be finished before the isolate
