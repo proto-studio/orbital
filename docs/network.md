@@ -121,3 +121,9 @@ Going over the cap gives the error Node gives at the OS's descriptor limit: `net
 `listen EMFILE: too many open files`, a UDP bind with `bind EMFILE`, and `http2.connect` with
 `connect EMFILE`. A connection a server accepts over the cap is closed without reaching the
 script, as libuv drops one it accepts at the limit.
+
+A `fetch` response whose body is never read or cancelled keeps its place until the runtime is
+disposed. If you reuse a runtime, call `Runtime.CancelOpenFetches()` between runs: it cancels
+every fetch still open, in the runtime's workers too, and returns how many there were. Sockets,
+timers and files stay open, and new fetches work. Reading a cancelled body later rejects with a
+`TypeError`.

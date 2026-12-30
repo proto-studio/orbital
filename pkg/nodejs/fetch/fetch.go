@@ -22,6 +22,10 @@ import (
 //go:embed fetch.js
 var fetchJS string
 
+// cancelledMessage is the error for a fetch CancelOpenFetches ended, or a body that is gone
+// for a reason the script didn't ask for.
+const cancelledMessage = "The fetch was cancelled"
+
 // Fetch provides the fetch API.
 type Fetch struct {
 	rt     *runtime.Runtime
@@ -42,6 +46,7 @@ type fetchOp struct {
 	closed    bool
 	aborted   atomic.Bool
 	userStop  atomic.Bool // reader.cancel / body.cancel, a clean close
+	cancelled atomic.Bool // CancelOpenFetches ended it; set under mu, before closed
 	tracked   atomic.Bool // holds event-loop pending work for an open stream
 	delivered atomic.Bool
 	// slot gives back the request's place under Config.MaxOpenSockets once it ends.
@@ -107,6 +112,7 @@ func (f *Fetch) Register(rt *runtime.Runtime) error {
 	if _, err := rt.RunScript(fetchJS, "fetch.js"); err != nil {
 		return err
 	}
+	rt.OnCancelOpenFetches(f.cancelOpen)
 	return nil
 }
 
@@ -201,6 +207,8 @@ func (f *Fetch) perform(op *fetchOp, client runtime.HTTPClient, req *runtime.Req
 		switch {
 		case op.aborted.Load():
 			msg = "AbortError"
+		case op.cancelled.Load():
+			msg = cancelledMessage
 		case err != nil:
 			msg = describeFailure(err, req.URL)
 		case op.ctx.Err() != nil:
@@ -236,6 +244,8 @@ func (f *Fetch) perform(op *fetchOp, client runtime.HTTPClient, req *runtime.Req
 			msg := "fetch failed"
 			if op.aborted.Load() {
 				msg = "AbortError"
+			} else if op.cancelled.Load() {
+				msg = cancelledMessage
 			} else if op.ctx.Err() != nil {
 				msg = op.ctx.Err().Error()
 			}
@@ -308,14 +318,16 @@ func (f *Fetch) enqueueResponse(op *fetchOp, jsCtx *v8.Context, callback *v8.Val
 
 	f.rt.EventLoop().EnqueueMicrotask(func() {
 		// op.ctx is also cancelled when a buffered body is released, so that is
-		// not a failure signal. Abort and the isolate deadline are.
-		if op.aborted.Load() || f.isolateDone() {
+		// not a failure signal. Abort, CancelOpenFetches and the isolate deadline are.
+		if op.aborted.Load() || op.cancelled.Load() || f.isolateDone() {
 			if stream {
 				f.closeBody(op)
 			}
 			errMsg := "fetch failed"
 			if op.aborted.Load() {
 				errMsg = "AbortError"
+			} else if op.cancelled.Load() {
+				errMsg = cancelledMessage
 			} else if ctxErr := f.rt.ExecutionContext(); ctxErr != nil && ctxErr.Err() != nil {
 				errMsg = ctxErr.Err().Error()
 			}
@@ -379,7 +391,9 @@ func (f *Fetch) readFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 	op := f.ops[id]
 	f.mu.Unlock()
 	if op == nil {
-		f.enqueueRead(jsCtx, callback, "", nil, true)
+		// fetch.js stops reading once a body ends, or the script cancels or aborts it, so
+		// this one was cut off. Reporting its end would pass off what was read as all of it.
+		f.enqueueRead(jsCtx, callback, cancelledMessage, nil, false)
 		return nil
 	}
 
@@ -398,7 +412,11 @@ func (f *Fetch) readFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 		}
 		if closed || body == nil {
 			f.closeBody(op)
-			f.enqueueRead(jsCtx, callback, "", nil, true)
+			if op.userStop.Load() {
+				f.enqueueRead(jsCtx, callback, "", nil, true)
+			} else {
+				f.enqueueRead(jsCtx, callback, cancelledMessage, nil, false)
+			}
 			return
 		}
 
@@ -424,12 +442,18 @@ func (f *Fetch) readFunc(info *v8.FunctionCallbackInfo) *v8.Value {
 			f.enqueueRead(jsCtx, callback, "", nil, true)
 			return
 		}
-		if n > 0 {
+		if n > 0 && !op.cancelled.Load() {
 			chunk := append([]byte(nil), buf[:n]...)
 			f.enqueueRead(jsCtx, callback, "", chunk, false)
 			return
 		}
 		f.closeBody(op)
+		// After closeBody, nothing can cancel it any more. The read may have ended cleanly
+		// only because cancelling closed the body.
+		if op.cancelled.Load() {
+			f.enqueueRead(jsCtx, callback, cancelledMessage, nil, false)
+			return
+		}
 		if errors.Is(err, io.EOF) {
 			f.enqueueRead(jsCtx, callback, "", nil, true)
 			return
@@ -497,6 +521,38 @@ func (f *Fetch) stop(info *v8.FunctionCallbackInfo, abort bool) {
 		op.cancel()
 	}
 	f.closeBody(op)
+}
+
+// cancelOpen implements Runtime.CancelOpenFetches for this runtime's fetches.
+func (f *Fetch) cancelOpen() int {
+	f.mu.Lock()
+	open := make([]*fetchOp, 0, len(f.ops))
+	for _, op := range f.ops {
+		open = append(open, op)
+	}
+	f.mu.Unlock()
+
+	count := 0
+	for _, op := range open {
+		op.mu.Lock()
+		if op.closed || op.cancelled.Swap(true) {
+			op.mu.Unlock()
+			continue
+		}
+		slot := op.slot
+		op.slot = nil
+		op.mu.Unlock()
+		count++
+		// As in stop, so a blocked Do or Read ends. This also wakes fetchFunc's goroutine,
+		// whose closeBody can run first, so the slot is given back here for it
+		// to be free once this returns.
+		op.cancel()
+		if slot != nil {
+			slot()
+		}
+		f.closeBody(op)
+	}
+	return count
 }
 
 // closeBody releases the response body and the event-loop hold exactly once.
